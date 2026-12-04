@@ -1,0 +1,18 @@
+# Your own copy of the game never goes in this repository.
+game/
+data/
+cache/
+
+# Build output.
+engine/target/
+*.exe
+*.pdb
+*.log
+*.bin.tmp
+
+# Editor and OS files.
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
