@@ -29,6 +29,7 @@ if errorlevel 2 goto :keep
 rem A running script cannot delete its own folder, so a detached copy does it.
 set "DEL=%TEMP%\vonsi-uninstall.cmd"
 > "%DEL%" echo @echo off
+>>"%DEL%" echo cd /d "%%SystemRoot%%"
 >>"%DEL%" echo "%PING%" -n 3 127.0.0.1 ^>nul
 >>"%DEL%" echo rmdir /s /q "%ROOT%"
 >>"%DEL%" echo del "%%~f0"
