@@ -77,32 +77,37 @@ so they do not need this path at all. **Nothing here was tested on them.**
 2. **Your own copy of Project 6** for Xbox Series — the folder that contains
    `game_scarlett_master.exe`. This repository ships none of it, and you must
    own the game to use it.
-3. **Rust** — install from <https://rustup.rs>.
-4. **Visual Studio Build Tools** with *Desktop development with C++* — this
-   supplies the linker Rust needs on Windows.
+That is everything. Rust and the Visual Studio C++ tools are installed for you
+the first time they are needed, and you are asked before anything is
+downloaded.
 
 ## How to play
 
-1. Put your game folder in `game\` (so that `game\game_scarlett_master.exe`
-   exists). Or set `VICTORY_GAME_DIR` to wherever your copy lives.
-2. Double-click **`build.cmd`** once. It compiles the engine and stops. First
-   build takes a few minutes.
-3. Double-click **`launcher\VonsI.cmd`**.
+1. Download this repository (**Code → Download ZIP**) and extract it.
+2. Double-click **`VonsI.cmd`** in the top folder.
 
-The launcher prints its name, checks your files and the engine, then starts
-the title. Nothing else to configure.
+That is the whole thing. The first run asks once where your Project 6 folder
+is — you can drag the folder into the window instead of typing — remembers it
+in `data\game-dir.txt`, installs Rust if it is missing, builds the engine, and
+starts the game. Every run after that goes straight to the game.
+
+If your copy is already unpacked inside the repo, put it in `game\` (or set
+`VICTORY_GAME_DIR`) and you are not asked anything.
 
 ### Resolution
 
-| Launcher | Window |
+| File | Window |
 | --- | --- |
+| `VonsI.cmd` (the one you double-click) | 1920 × 1080 |
 | `launcher\VonsI.cmd` | 1920 × 1080 |
-| `launcher\VonsI-1080p.cmd` | 1920 × 1080 |
 | `launcher\VonsI-720p.cmd` | 1280 × 720 |
 
 The resolution only sets the reported mode and the window size. The title
 draws its scene at its own internal size, so 720p does **not** raise the frame
 rate — pick it only if you want a smaller window.
+
+The files in `launcher\` and `build.cmd` still work on their own if you would
+rather do the steps by hand; `VonsI.cmd` never needs them.
 
 ## Controls
 
@@ -135,10 +140,9 @@ off with `VICTORY_MOUSE_LOOK`, `VICTORY_MOUSE_SENS`, `VICTORY_MOUSE_INVERT_Y`.
 
 | Symptom | What to do |
 | --- | --- |
-| “No Project 6 files found” | `game\` is missing `game_scarlett_master.exe`, or `VICTORY_GAME_DIR` points elsewhere. |
-| “The engine is not built yet” | Run `build.cmd` and read its output. |
-| `build.cmd` says Rust was not found | Install from <https://rustup.rs>, reopen the window, try again. |
-| Linker errors during the build | Install Visual Studio Build Tools with *Desktop development with C++*. |
+| It says `game_scarlett_master.exe` is not in that folder | You picked the folder above the game. Pick the one that contains `game_scarlett_master.exe` directly. |
+| The build stopped with an error | Read the lines above it. A `link.exe` or linker error means installing Visual Studio Build Tools with *Desktop development with C++*, then running `VonsI.cmd` again. |
+| The Rust install did not finish | Install it by hand from <https://rustup.rs>, then run `VonsI.cmd` again. |
 | Very low frame rate | This is an experimental engine on old hardware. Close other GPU users, keep the pipeline cache, and read `engine/README.md` for the switches that were measured. |
 | Crash on the first cutscene | Known on Radeon RX 580. |
 
