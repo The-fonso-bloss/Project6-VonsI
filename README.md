@@ -21,9 +21,9 @@ rented machine, not a virtual machine, not somebody else's benchmark run.
 
 | Part | What I run |
 | --- | --- |
-| CPU | AMD Ryzen 7 5700X |
-| GPU | ASUS ROG Strix GeForce GTX 1070 OC, 8 GB (Pascal) |
-| RAM | 32 GB DDR4-3600 |
+| CPU | AMD Ryzen 5 3600 |
+| GPU | GeForce GTX 1060, 6 GB (Pascal) |
+| RAM | 16 GB DDR4 |
 | Graphics API | Direct3D 12, hardware rendering |
 | Console profile | Xbox Series S |
 | Output | 1280 × 720 scene targets, 1920 × 1080 swap chain |
@@ -36,12 +36,13 @@ weaker than the one above, expect less.
 
 ## Which graphics card
 
-### The card I recommend for this: GeForce GTX 1070, 8 GB
+### The card I run: GeForce GTX 1060, 6 GB
 
-If you are buying in the low-end and want to run this, the GTX 1070 8 GB is
-the card I would pick — and the one all of the above was proven on:
+If you are buying in the low-end and want to run this, the GTX 1060 6 GB is
+the card I would pick — it is the one I run, and all of the above was proven
+on it:
 
-- **8 GB of VRAM** is the real requirement here. 4 GB cards run out of memory
+- **6 GB of VRAM** is the real requirement here. 4 GB cards run out of memory
   before anything else goes wrong.
 - **Pascal has no native mesh shaders**, which is exactly the case this
   engine's portable path was written for. The card is the target, not a
@@ -53,8 +54,8 @@ the card I would pick — and the one all of the above was proven on:
 
 | Card | Notes |
 | --- | --- |
-| GeForce GTX 1060, 6 GB | Same Pascal path. 6 GB is the floor I would try. |
-| GeForce GTX 1070 / 1070 Ti | The tested class — the 1070 OC 8 GB is the PC above. |
+| GeForce GTX 1060, 6 GB | The card above — the floor I would try. |
+| GeForce GTX 1070 / 1070 Ti | Same Pascal path, more headroom. |
 | GeForce GTX 1080 / 1080 Ti | Same path, more headroom. |
 
 ### Newer cards
