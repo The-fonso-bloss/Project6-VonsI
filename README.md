@@ -148,10 +148,16 @@ off with `VICTORY_MOUSE_LOOK`, `VICTORY_MOUSE_SENS`, `VICTORY_MOUSE_INVERT_Y`.
 
 ## What this is built on
 
-- The engine source, its notes and its measurements are in `engine/`.
-- Credits for the people whose work this stands on: [CREDITS.md](CREDITS.md).
-- License: **GNU GPL v3** — see [LICENSE](LICENSE). The full source is in this
-  repository, as the license requires.
+- The engine in `engine/` is **not** the work of this pack. It is the deVIant
+  fork of VIctory, by its own authors, and it is what makes the game run at
+  all: the graphics host, the D3D12 translation and the measurements are
+  theirs. What this pack adds is the keyboard button prompts, `bindings.ini`,
+  mouse look and the launcher — nothing else in the engine.
+- The people whose work this stands on: [CREDITS.md](CREDITS.md).
+- License: **GNU GPL v3** — see [LICENSE](LICENSE). The engine is GPL v3, so
+  this pack is GPL v3 as well, and the complete source ships with it. The text
+  in `LICENSE` is the official, unmodified license; there is no second license
+  and no different terms anywhere in this repository.
 
 This is an experimental compatibility layer. It is not finished, it is not a
 port, and it is not affiliated with the console maker or with the publisher of
