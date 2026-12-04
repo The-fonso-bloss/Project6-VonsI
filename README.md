@@ -94,6 +94,17 @@ starts the game. Every run after that goes straight to the game.
 If your copy is already unpacked inside the repo, put it in `game\` (or set
 `VICTORY_GAME_DIR`) and you are not asked anything.
 
+### The shortcut, and removing the pack
+
+The installer puts a **VonsI** shortcut with the VI icon on your desktop, and
+installs into `%LOCALAPPDATA%\VonsI`. The shortcut is the only thing you need
+to remember.
+
+To remove the pack, run `Uninstall.cmd` in that folder. It deletes the folder
+and the desktop shortcut, and nothing else: your Project 6 folder is never
+touched, and only the saved settings in `data\` (your remembered game folder
+and `bindings.ini`) go with it.
+
 ### Resolution
 
 | File | Window |
