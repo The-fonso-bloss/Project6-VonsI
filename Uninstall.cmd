@@ -27,7 +27,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Join-Path ([Environ
 rem A running script cannot delete its own folder, so a detached copy does it.
 set "DEL=%TEMP%\vonsi-uninstall.cmd"
 > "%DEL%" echo @echo off
->>"%DEL%" echo timeout /t 2 /nobreak ^>nul
+>>"%DEL%" echo "%%SystemRoot%%\System32\timeout.exe" /t 2 /nobreak ^>nul
 >>"%DEL%" echo rmdir /s /q "%ROOT%"
 >>"%DEL%" echo del "%%~f0"
 start "" /min "%DEL%"
@@ -35,12 +35,12 @@ start "" /min "%DEL%"
 echo.
 echo    Removed. The folder disappears in a second.
 echo.
-timeout /t 3 /nobreak >nul
+"%SystemRoot%\System32\timeout.exe" /t 3 /nobreak >nul
 exit /b 0
 
 :keep
 echo.
 echo    Nothing was removed.
 echo.
-timeout /t 2 /nobreak >nul
+"%SystemRoot%\System32\timeout.exe" /t 2 /nobreak >nul
 exit /b 0
