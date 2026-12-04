@@ -16,6 +16,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+set "BUILD_ONLY="
+if /i "%~1"=="--build" set "BUILD_ONLY=1"
+
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\launcher\launcher-banner.ps1" <nul 2>nul
 
 rem ---- folders, display mode and defaults --------------------
@@ -27,6 +30,13 @@ if not defined VICTORY_DISPLAY_MODE set "VICTORY_DISPLAY_MODE=1920x1080"
 if not defined VICTORY_WINDOW_MAX set "VICTORY_WINDOW_MAX=1920x1080"
 if not defined VICTORY_PROMPTS set "VICTORY_PROMPTS=keys"
 if not defined VICTORY_LOG set "VICTORY_LOG=warn"
+
+rem The engine is built for Visual Studio, so its binary lives under that
+rem target folder; a plain host build would land in target\release.
+set "EXE_MSVC=%ROOT%\engine\target\x86_64-pc-windows-msvc\release\victory.exe"
+set "EXE_HOST=%ROOT%\engine\target\release\victory.exe"
+
+if defined BUILD_ONLY goto :engine
 
 rem ---- 1. where is the game? --------------------------------
 if not defined VICTORY_GAME_DIR goto :try_saved
@@ -87,10 +97,21 @@ pause
 exit /b 2
 
 :game_ready
-rem ---- 2. build the engine once -----------------------------
-set "EXE=%ROOT%\engine\target\release\victory.exe"
-if exist "%EXE%" goto :launch
+rem ---- 2. the engine -----------------------------------------
+:engine
+if exist "%EXE_MSVC%" goto :exe_msvc
+if exist "%EXE_HOST%" goto :exe_host
+goto :build
 
+:exe_msvc
+set "EXE=%EXE_MSVC%"
+goto :after_build
+
+:exe_host
+set "EXE=%EXE_HOST%"
+goto :after_build
+
+:build
 echo.
 echo  The engine is not built yet. Doing that now, once.
 call :ensure_rust
@@ -101,23 +122,39 @@ echo  Building the engine. First time takes a few minutes;
 echo  leave this window open and let it finish.
 echo.
 pushd "%ROOT%\engine"
-cargo build --locked --release -p victory
-if errorlevel 1 goto :build_failed
-popd
+cargo build --locked --release -p victory --target x86_64-pc-windows-msvc
+if not errorlevel 1 goto :built_msvc
 echo.
-echo  Build finished.
-goto :launch
+echo  The Visual Studio build did not work. Trying the plain Rust build.
+cargo build --locked --release -p victory
+if not errorlevel 1 goto :built_host
+popd
+goto :build_failed
+
+:built_msvc
+popd
+set "EXE=%EXE_MSVC%"
+goto :after_build
+
+:built_host
+popd
+set "EXE=%EXE_HOST%"
+goto :after_build
 
 :build_failed
-popd
 echo.
 echo  The build failed. The reason is in the lines above.
-echo  If it mentions the linker or link.exe, install the
-echo  "Visual Studio Build Tools" with the "Desktop development with C++"
-echo  workload, then run this file again.
+echo  If it says dlltool.exe was not found, your Rust is the GNU variant and
+echo  the engine has no linker for it: install the "Visual Studio Build Tools"
+echo  with the "Desktop development with C++" workload, then run this again.
 echo.
 pause
 exit /b 1
+
+:after_build
+echo.
+echo  Engine: %EXE%
+if defined BUILD_ONLY exit /b 0
 
 rem ---- 3. start the game -----------------------------------
 :launch
