@@ -21,6 +21,7 @@ echo.
 choice /c YN /n /m "  Uninstall now? [Y = yes, N = no] "
 if errorlevel 2 goto :keep
 
+:remove
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Join-Path ([Environment]::GetFolderPath('Desktop')) 'VonsI.lnk'; if (Test-Path $s) { Remove-Item $s -Force -ErrorAction SilentlyContinue }"
 
 rem A running script cannot delete its own folder, so a detached copy does it.
