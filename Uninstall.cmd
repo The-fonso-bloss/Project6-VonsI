@@ -30,7 +30,7 @@ set "DEL=%TEMP%\vonsi-uninstall.cmd"
 >>"%DEL%" echo "%%SystemRoot%%\System32\timeout.exe" /t 2 /nobreak ^>nul
 >>"%DEL%" echo rmdir /s /q "%ROOT%"
 >>"%DEL%" echo del "%%~f0"
-start "" /min "%DEL%"
+start "" /min "%DEL%" >nul 2>nul
 
 echo.
 echo    Removed. The folder disappears in a second.
