@@ -33,7 +33,7 @@ set "DEL=%TEMP%\vonsi-uninstall.cmd"
 >>"%DEL%" echo "%PING%" -n 3 127.0.0.1 ^>nul
 >>"%DEL%" echo rmdir /s /q "%ROOT%"
 >>"%DEL%" echo del "%%~f0"
-start "" /min "%DEL%" >nul 2>nul
+start "" /min cmd /c ""%DEL%"" >nul 2>nul
 
 echo.
 echo    Removed. The folder disappears in a second.
