@@ -142,6 +142,7 @@ RTX 20 / 30 / 40 و Radeon RX 6000 / 7000 عندها mesh shaders أصلية، �
 | يقول `game_scarlett_master.exe` مو في هذا المجلد | اخترت المجلد اللي فوق اللعبة. اختار اللي فيه `game_scarlett_master.exe` مباشرة. |
 | البناء وقف بخطأ | اقرأ الأسطر اللي فوقه. إذا الخطأ عن `link.exe` أو الـlinker، ثبّت Visual Studio Build Tools مع *Desktop development with C++*، وبعدها شغّل `VonsI.cmd` مرة ثانية. |
 | تنزيل Rust ما كمّل | ثبّته بإيدك من <https://rustup.rs>، وبعدها شغّل `VonsI.cmd` مرة ثانية. |
+| طلع خطأ `dlltool.exe` أثناء البناء | نسخة Rust عندك هي GNU، وهي بدها MinGW. ثبّت Visual Studio Build Tools مع *Desktop development with C++* (المحرّك بينبني بـVisual Studio)، وبعدها شغّل `VonsI.cmd` مرة ثانية. |
 | فريمات ضعيفة جداً | محرّك تجريبي على عتاد قديم. سكّر أي برنامج يستعمل الكرت، وخلي الكاش، واقرأ `engine/README.md` للمفاتيح اللي انقاس أثرها. |
 | crash أول مشهد | معروف على Radeon RX 580. |
 
