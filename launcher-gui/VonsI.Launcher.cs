@@ -768,7 +768,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.0";
+    internal const string AppVersion = "1.1";
     internal static string Root;
 
     [STAThread]
@@ -1388,7 +1388,7 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 7.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("1.0", f, b, 90, 23);
+            g.DrawString(Program.AppVersion, f, b, 90, 23);
             g.DrawString("Project 6 on a PC", f, b, 114, 23);
         }
         Nav(g, "min", "–", new Rectangle(934, 15, 26, 26), false);
@@ -1511,7 +1511,7 @@ sealed class MainForm : Form
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
-            g.DrawString("1.0", f, b, new RectangleF(tile.X, tile.Y + 132, tile.Width, 12), c);
+            g.DrawString(Program.AppVersion, f, b, new RectangleF(tile.X, tile.Y + 132, tile.Width, 12), c);
         }
 
         using (Font f = new Font("Segoe UI", 7f, FontStyle.Bold))
@@ -2163,9 +2163,19 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush b = new SolidBrush(updates.State == "available" ? Ink : Muted))
         {
-            g.DrawString(updates.Message, f, b, new RectangleF(up.X + 32, up.Y + 46, 600, 20));
+            g.DrawString(updates.Message, f, b, new RectangleF(up.X + 32, up.Y + 46, updates.State == "available" ? 420 : 600, 20));
         }
-        GhostButton(g, "checkUpdate", new Rectangle(up.Right - 158, up.Y + 30, 126, 32), "Check again");
+        // The pill in the header is easy to miss if you came here looking for
+        // the update, so the same install sits on this card as well.
+        if (updates.State == "available")
+        {
+            GhostButton(g, "checkUpdate", new Rectangle(up.Right - 330, up.Y + 30, 126, 32), "Check again");
+            PrimaryButton(g, "installUpdate", new Rectangle(up.Right - 190, up.Y + 30, 158, 32), "INSTALL");
+        }
+        else
+        {
+            GhostButton(g, "checkUpdate", new Rectangle(up.Right - 158, up.Y + 30, 126, 32), "Check again");
+        }
     }
 
     // A line in about.txt like  discord: https://discord.gg/xxxx  becomes the
