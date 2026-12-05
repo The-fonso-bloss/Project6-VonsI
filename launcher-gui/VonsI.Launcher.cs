@@ -718,6 +718,54 @@ sealed class UpdateChecker
     }
 }
 
+// One file that says what this run did, written next to the pack so the window
+// can point at it: a start that went wrong can then be sent whole instead of
+// described from memory.
+static class RunLog
+{
+    const long Limit = 256 * 1024;
+
+    internal static string Dir()
+    {
+        return Path.Combine(Program.Root, "logs");
+    }
+
+    internal static string FilePath()
+    {
+        return Path.Combine(Dir(), "launcher-log.txt");
+    }
+
+    internal static bool Exists()
+    {
+        try { return File.Exists(FilePath()); }
+        catch { return false; }
+    }
+
+    internal static void Write(string line)
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir());
+            string file = FilePath();
+            // Kept across runs, but not forever: it moves aside once, and the
+            // new one starts empty.
+            FileInfo info = new FileInfo(file);
+            if (info.Exists && info.Length > Limit)
+            {
+                string old = Path.Combine(Dir(), "launcher-log.old.txt");
+                try { if (File.Exists(old)) File.Delete(old); } catch { }
+                try { File.Move(file, old); } catch { }
+            }
+            File.AppendAllText(file,
+                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + line + Environment.NewLine);
+        }
+        catch
+        {
+            // A log that cannot be written is not a reason to fail a start.
+        }
+    }
+}
+
 static class Program
 {
     internal const string AppVersion = "1.0";
@@ -739,7 +787,9 @@ static class Program
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        RunLog.Write("window opened  -  version " + AppVersion + "  -  " + Root);
         Application.Run(new MainForm());
+        RunLog.Write("window closed");
         return 0;
     }
 
@@ -1089,7 +1139,7 @@ sealed class MainForm : Form
     void SaveAndRefresh()
     {
         try { settings.Save(); }
-        catch (Exception ex) { statusNote = "Could not save the settings: " + ex.Message; }
+        catch (Exception ex) { statusNote = "Could not save the settings: " + ex.Message; RunLog.Write("settings: " + ex.Message); }
         Invalidate();
     }
 
@@ -1838,7 +1888,7 @@ sealed class MainForm : Form
             g.DrawString(settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture) + "×", f, b, controlRight + 166, row + 2);
         }
 
-        Rectangle game = new Rectangle(108, 518, 868, 76);
+        Rectangle game = new Rectangle(108, 518, 556, 76);
         FillCard(g, "cardFolder", game, 18, Hot("cardFolder"));
         hit["changeFolder2"] = game;
         SectionTitle(g, game, "GAME FOLDER");
@@ -1849,9 +1899,25 @@ sealed class MainForm : Form
             StringFormat nowrap = new StringFormat();
             nowrap.Trimming = StringTrimming.EllipsisCharacter;
             nowrap.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString(dir.Length > 0 ? ShortPath(dir) : "Not set: the first start asks for it.", f, b, new RectangleF(game.X + 32, game.Y + 40, 660, 20), nowrap);
+            g.DrawString(dir.Length > 0 ? ShortPath(dir) : "Not set: the first start asks for it.", f, b, new RectangleF(game.X + 32, game.Y + 40, game.Width - 190, 20), nowrap);
         }
-        GhostButton(g, "changeFolder3", new Rectangle(game.Right - 158, game.Y + 22, 126, 34), "Change");
+        GhostButton(g, "changeFolder3", new Rectangle(game.Right - 148, game.Y + 22, 116, 34), "Change");
+
+        // Where a run writes down what it did: the one file to send when the
+        // pack misbehaves.
+        Rectangle logCard = new Rectangle(680, 518, 296, 76);
+        FillCard(g, "cardLogs", logCard, 18, Hot("cardLogs"));
+        SectionTitle(g, logCard, "LOGS");
+        using (Font f = new Font("Segoe UI", 9f))
+        using (SolidBrush b = new SolidBrush(Ink))
+        {
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(RunLog.Exists() ? "logs\\launcher-log.txt" : "Written on the first start", f, b,
+                new RectangleF(logCard.X + 32, logCard.Y + 40, logCard.Width - 150, 20), nowrap);
+        }
+        GhostButton(g, "logs", new Rectangle(logCard.Right - 106, logCard.Y + 22, 74, 34), "Open");
     }
 
     // One card per part, with the part's own drawing, like a spec sheet.
@@ -2639,6 +2705,7 @@ sealed class MainForm : Form
             string data = Path.Combine(Program.Root, "data");
             Directory.CreateDirectory(data);
             File.WriteAllText(Path.Combine(data, "game-dir.txt"), dir + Environment.NewLine);
+            RunLog.Write("game folder set  -  " + dir);
             statusNote = "Game folder saved: " + dir;
             Invalidate();
         }
@@ -2647,6 +2714,7 @@ sealed class MainForm : Form
     void Launch()
     {
         SaveAndRefresh();
+        RunLog.Write("play pressed  -  " + settings.Summary() + "  -  " + settings.Controls);
         Start(VonsI(""));
     }
 
@@ -2654,7 +2722,14 @@ sealed class MainForm : Form
     {
         string engine = Program.EngineExe();
         string game = Program.GameDir();
-        if (engine.Length == 0 || game.Length == 0) { Invalidate(); return; }
+        if (engine.Length == 0 || game.Length == 0)
+        {
+            RunLog.Write("shaders: not started  -  engine " + (engine.Length > 0 ? "yes" : "missing")
+                + ", game " + (game.Length > 0 ? game : "missing"));
+            Invalidate();
+            return;
+        }
+        RunLog.Write("shaders: translating " + game);
         shaders.Start(engine, game);
         Invalidate();
     }
@@ -2748,6 +2823,8 @@ sealed class MainForm : Form
         if (machine.Ready && !fitted)
         {
             fitted = true;
+            RunLog.Write("pc  -  " + machine.Cpu + "  -  " + machine.Gpu + "  -  " + machine.Vram
+                + "  -  " + machine.Ram + "  -  " + machine.Os + "  -  " + machine.Threads + " threads");
             AutoFit(true);
         }
         OnUpdatesChanged();
@@ -2816,15 +2893,22 @@ sealed class MainForm : Form
     void Rebuild()
     {
         SaveAndRefresh();
+        RunLog.Write("rebuild pressed");
         Start(VonsI("--build"));
     }
 
+    // Opens the file itself, selected in Explorer, so its place on the device
+    // is shown rather than described.
     void OpenLogs()
     {
-        string dir = Path.Combine(Program.Root, "logs");
-        Directory.CreateDirectory(dir);
-        try { Process.Start("explorer.exe", "\"" + dir + "\""); }
-        catch (Exception ex) { statusNote = "Could not open the folder: " + ex.Message; Invalidate(); }
+        RunLog.Write("logs opened from the Setup page");
+        try { Directory.CreateDirectory(RunLog.Dir()); } catch { }
+        try
+        {
+            if (RunLog.Exists()) Process.Start("explorer.exe", "/select,\"" + RunLog.FilePath() + "\"");
+            else Process.Start("explorer.exe", "\"" + RunLog.Dir() + "\"");
+        }
+        catch (Exception ex) { statusNote = "Could not open the log: " + ex.Message; Invalidate(); }
     }
 
     static string VonsI(string args)

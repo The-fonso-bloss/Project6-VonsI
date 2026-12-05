@@ -16,6 +16,11 @@ if errorlevel 1 (
   exit /b 1
 )
 
+rem Every step below also lands in logs\run.txt, so a start that went wrong
+rem can be sent as one file instead of typed out from memory.
+if not exist "%ROOT%\logs" mkdir "%ROOT%\logs" >nul 2>nul
+call :note "started in %ROOT%"
+
 set "BUILD_ONLY="
 if /i "%~1"=="--build" set "BUILD_ONLY=1"
 
@@ -105,6 +110,7 @@ pause
 exit /b 2
 
 :game_ready
+call :note "game folder %VICTORY_GAME_DIR%"
 rem ---- 2. the engine -----------------------------------------
 :engine
 if exist "%EXE_MSVC%" goto :exe_msvc
@@ -120,6 +126,7 @@ set "EXE=%EXE_HOST%"
 goto :after_build
 
 :build
+call :note "the engine is not built: building it now"
 echo.
 echo  The engine is not built yet. Doing that now, once.
 call :ensure_rust
@@ -160,18 +167,21 @@ pause
 exit /b 1
 
 :after_build
+call :note "engine %EXE%"
 echo.
 echo  Engine: %EXE%
 if defined BUILD_ONLY exit /b 0
 
 rem ---- 3. start the game -----------------------------------
 :launch
+call :note "starting %EXE%  -  %VICTORY_DISPLAY_MODE%  -  %VICTORY_CONTROLS%"
 echo.
 echo  Starting Project 6 ...
 "%EXE%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-s --execute
 rem A title crash exits with a negative code (0xC0000005 and the like),
 rem which `if errorlevel 1` does not catch, so compare the code instead.
 set "CODE=%ERRORLEVEL%"
+call :note "the engine stopped with code %CODE%"
 if "%CODE%"=="0" exit /b 0
 echo.
 echo  The engine stopped with an error (code %CODE%).
@@ -188,6 +198,7 @@ if not exist "%ROOT%\logs" mkdir "%ROOT%\logs" >nul 2>nul
 copy /y "%CRASH%" "%ROOT%\logs\crashes.log" >nul 2>nul
 set "CRASH_COPY=%ROOT%\logs\crashes.log"
 if not exist "%CRASH_COPY%" set "CRASH_COPY=%CRASH%"
+call :note "crash log %CRASH_COPY%"
 echo.
 echo  What went wrong was written down here:
 echo    %CRASH_COPY%
@@ -200,6 +211,12 @@ echo  The reason is in the lines above.
 exit /b 0
 
 rem ---- helpers ---------------------------------------------
+rem One line per step, with the time, so the file reads like a story.
+rem %~1 keeps a path with spaces in one piece.
+:note
+>>"%ROOT%\logs\run.txt" echo %DATE% %TIME%  %~1
+exit /b 0
+
 :ensure_rust
 where cargo >nul 2>nul
 if not errorlevel 1 exit /b 0
