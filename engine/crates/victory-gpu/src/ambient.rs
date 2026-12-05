@@ -31,6 +31,13 @@
 //!
 //! `VICTORY_AMBIENT_SHADE=<strength>,<radius in metres>` sets the creases.
 //!
+//! The estimate is the mean of what is on screen, and a room's own walls,
+//! unlit, average to nothing: raising it alone leaves a room with one bright
+//! window almost black. `VICTORY_AMBIENT_FILL=<share>[,<most>]` adds a share
+//! of the key instead, the brightest of the cells: the sky, the sun and what
+//! they reach through the openings. Unset: `0.15`; `0` is off; `<most>` caps
+//! it.
+//!
 //! The air of a room is lit by the same probes: without rays they hold the
 //! sky's light indoors too, a brown veil at sunset. `VICTORY_AMBIENT_AIR`
 //! bounds what the air scatters by a multiple of the light around.
@@ -133,6 +140,24 @@ fn reflection() -> f32 {
     })
 }
 
+/// The share of the key that reaches what the creases' shade leaves, and the
+/// most it may come to (`VICTORY_AMBIENT_FILL=<share>[,<most>]`).
+fn fill() -> [f32; 2] {
+    static SET: OnceLock<[f32; 2]> = OnceLock::new();
+    *SET.get_or_init(|| {
+        let mut fill = [0.15, 0.0];
+        let set = std::env::var("VICTORY_AMBIENT_FILL").unwrap_or_default();
+        for (to, v) in fill.iter_mut().zip(set.split(',')) {
+            if let Ok(v) = v.trim().parse::<f32>() {
+                if v.is_finite() && v >= 0.0 {
+                    *to = v;
+                }
+            }
+        }
+        fill
+    })
+}
+
 /// Strength and radius of the creases' shade.
 fn shade() -> [f32; 2] {
     static SET: OnceLock<[f32; 2]> = OnceLock::new();
@@ -149,16 +174,20 @@ fn shade() -> [f32; 2] {
 }
 
 const SOURCE: &str = r#"
-#define RS "RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
+#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
 #define CX 32
 #define CY 18
 #define CELLS (CX * CY)
+// The key, past the cells' places: three a cell of light, the slow mean,
+// the places, then what the brightest of them send out.
+#define BRIGHT (2 * CELLS + 1)
 #define PX 80
 #define PY 45
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
     float follow; float most; float air; float refl;
+    float fill; float fill_most;
 };
 Texture2D<float> depth : register(t0);
 // Cells: the light they send out (then, at CELLS, the slow mean), from
@@ -202,6 +231,19 @@ void mean() {
     float4 was = cells[CELLS];
     float3 now = sum / CELLS;
     cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, follow) : now, 1.0);
+    // The key: the cells well above the mean are the sky, the sun and what
+    // they light, and they are what a room's walls are lit by.
+    float over = dot(now, LUMA) * 4.0;
+    float3 key = 0;
+    float count = 0;
+    for (uint j = 0; j < CELLS; j++) {
+        float3 L = cells[j].rgb;
+        if (dot(L, LUMA) > over) {
+            key += L;
+            count += 1.0;
+        }
+    }
+    cells[BRIGHT] = float4(count > 0.0 ? key / count : now, 1.0);
 }
 #endif
 
@@ -349,6 +391,12 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = all + 1.2 * float3(dot(sr.xyz, n), dot(sg.xyz, n), dot(sb.xyz, n)) / sum;
     found = clamp(found, 0.2 * all, 2.5 * all);
     found = lerp(found, cells[CELLS].rgb, 0.2) * level * open;
+    // What the openings let in, so a room with a bright window is not black.
+    if (fill > 0.0) {
+        float3 key = cells[BRIGHT].rgb * fill;
+        if (fill_most > 0.0) key *= min(1.0, fill_most / max(dot(key, LUMA), 1e-6));
+        found = max(found, key * open);
+    }
     float3 was = unpack(light[p]);
     // What the program left counts as far as it can be true: the sky's light
     // outdoors, not the blocks of other memory.
@@ -392,7 +440,7 @@ void clamp_reflection(uint3 at : SV_DispatchThreadID) {
 
 /// Bytes of the cells' buffer and of the points'.
 const CELLS: u64 = 32 * 18;
-const CELL_BYTES: u64 = (2 * CELLS + 1) * 16;
+const CELL_BYTES: u64 = (2 * CELLS + 2) * 16;
 const POINT_BYTES: u64 = 80 * 45 * 64;
 
 struct Pass {
@@ -530,7 +578,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     list.keep(&pass.points);
     let [strength, radius] = shade();
     let floats = [level, constant, strength, radius, 0.1, 0.45];
-    let mut words = [0u32; 12];
+    let [fill, fill_most] = fill();
+    let mut words = [0u32; 14];
     for (to, v) in words.iter_mut().zip(floats) {
         *to = v.to_bits();
     }
@@ -540,6 +589,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[9] = 4.0f32.to_bits();
     words[10] = air().to_bits();
     words[11] = reflection().to_bits();
+    words[12] = fill.to_bits();
+    words[13] = fill_most.to_bits();
     let l = &list.list;
     // SAFETY: an open list with the heap of the views set; the title's
     // program has just used the views, so their textures are in the states
@@ -547,7 +598,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     unsafe {
         uav_barrier(l, None);
         l.SetComputeRootSignature(&pass.root);
-        l.SetComputeRoot32BitConstants(0, 12, words.as_ptr().cast(), 0);
+        l.SetComputeRoot32BitConstants(0, 14, words.as_ptr().cast(), 0);
         if let Some(depth) = views.depth {
             l.SetComputeRootDescriptorTable(1, depth);
         }

@@ -47,14 +47,19 @@ if not defined VICTORY_LOG set "VICTORY_LOG=warn"
 rem ---- the light ---------------------------------------------
 rem  The title traces rays for the light in shade and finds nothing here,
 rem  so the engine puts an estimate of it back: 0.6 of it when nothing is
-rem  set, which leaves a shadowed street close to black. Half of the picture
-rem  being dark is the one thing people notice first, so the pack asks for
-rem  all of the estimate and bounds the air's haze by 1.5x the light around
-rem  (the brown veil at sunset). Too bright or too dim: put
-rem    VICTORY_AMBIENT=0.8
-rem  (0 off, 1 the whole estimate) in data\launcher.ini and start again.
+rem  set, which leaves a shadowed street close to black. The estimate is a
+rem  mean of what is on screen, so a room's own walls, unlit, average to
+rem  nothing: the estimate alone leaves a room with one bright window almost
+rem  black. The pack asks for all of it, lets a share of the key (the sky and
+rem  the sun the openings let in) reach the shade, and bounds the air's haze
+rem  by 0.4x the light around (the brown veil at sunset). Too bright or too
+rem  dim, put one of these in data\launcher.ini and start again:
+rem    VICTORY_AMBIENT=1         all of the estimate (0.8 dimmer, 0 off)
+rem    VICTORY_AMBIENT_FILL=0.15 the key the shade gets (0.3 brighter)
+rem    VICTORY_AMBIENT_AIR=0.4   how thick the haze may be (0.8 hazier)
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
-if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=1.5"
+if not defined VICTORY_AMBIENT_FILL set "VICTORY_AMBIENT_FILL=0.15"
+if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=0.4"
 
 rem The engine is built for Visual Studio, so its binary lives under that
 rem target folder; a plain host build would land in target\release.
@@ -124,7 +129,18 @@ exit /b 2
 :game_ready
 call :note "game folder %VICTORY_GAME_DIR%"
 rem ---- 2. the engine -----------------------------------------
+rem  A new pack brings a new engine. The stamp below is written next to the
+rem  binary the build leaves; a pack whose stamp is different (or missing)
+rem  builds again, so an engine fix reaches an install that already has one
+rem  without anyone deleting files by hand. Bump it whenever the engine's
+rem  source changes in a way that matters to the picture.
+set "ENGINE_REV=2  ambient light: the key the openings let in"
 :engine
+set "STAMP=%ROOT%\engine\target\.engine-rev"
+set "HAVE_REV="
+if exist "%STAMP%" for /f "usebackq delims=" %%R in ("%STAMP%") do set "HAVE_REV=%%R"
+if defined BUILD_ONLY goto :build
+if not "%HAVE_REV%"=="%ENGINE_REV%" goto :build
 if exist "%EXE_MSVC%" goto :exe_msvc
 if exist "%EXE_HOST%" goto :exe_host
 goto :build
@@ -138,9 +154,9 @@ set "EXE=%EXE_HOST%"
 goto :after_build
 
 :build
-call :note "the engine is not built: building it now"
+call :note "the engine is not built, or is older than this version: building it now"
 echo.
-echo  The engine is not built yet. Doing that now, once.
+echo  The engine needs building for this version. Doing that now, once.
 call :ensure_rust
 if errorlevel 1 exit /b 1
 
@@ -160,11 +176,13 @@ goto :build_failed
 
 :built_msvc
 popd
+>"%STAMP%" echo %ENGINE_REV%
 set "EXE=%EXE_MSVC%"
 goto :after_build
 
 :built_host
 popd
+>"%STAMP%" echo %ENGINE_REV%
 set "EXE=%EXE_HOST%"
 goto :after_build
 
