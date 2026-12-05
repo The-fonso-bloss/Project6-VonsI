@@ -768,7 +768,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.2";
+    internal const string AppVersion = "1.3";
     internal static string Root;
 
     [STAThread]
@@ -1411,10 +1411,12 @@ sealed class MainForm : Form
             }
             else
             {
-                g.DrawEllipse(pen, glyph.X + 8, glyph.Y + 3, 9, 9);
-                g.DrawLine(pen, glyph.X + 4, glyph.Y + 21, glyph.X + 21, glyph.Y + 21);
-                g.DrawLine(pen, glyph.X + 7, glyph.Y + 14, glyph.X + 7, glyph.Y + 21);
-                g.DrawLine(pen, glyph.X + 18, glyph.Y + 14, glyph.X + 18, glyph.Y + 21);
+                // Two faders: the knob of the top line sits left, the one of the
+                // bottom line sits right, the way the settings button reads.
+                g.DrawLine(pen, glyph.X + 11, glyph.Y + 8, glyph.X + 20, glyph.Y + 8);
+                g.DrawEllipse(pen, glyph.X + 5, glyph.Y + 5, 6, 6);
+                g.DrawLine(pen, glyph.X + 4, glyph.Y + 16, glyph.X + 13, glyph.Y + 16);
+                g.DrawEllipse(pen, glyph.X + 14, glyph.Y + 13, 6, 6);
             }
         }
         using (Font f = new Font("Segoe UI", 7.5f, on > 0.5f ? FontStyle.Bold : FontStyle.Regular))
@@ -2074,20 +2076,15 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 9.5f))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString("A pack for the people it was made for, made by The-fonso-bloss.", f, b, pack.X + 32, pack.Y + 48);
+            g.DrawString("Made for everyone, and free to play.", f, b, pack.X + 32, pack.Y + 48);
         }
-        Rectangle made = new Rectangle(108, 300, 868, 96);
+        Rectangle made = new Rectangle(108, 300, 868, 76);
         FillCard(g, "cardMade", made, 18, 0f);
         SectionTitle(g, made, "MADE BY");
         using (Font f = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString("The-fonso-bloss", f, b, made.X + 32, made.Y + 42);
-        }
-        using (Font f = new Font("Segoe UI", 8.2f))
-        using (SolidBrush b = new SolidBrush(Muted))
-        {
-            g.DrawString("Ryzen 5 3600  ·  GTX 1060 6 GB  ·  16 GB RAM", f, b, made.X + 32, made.Y + 64);
+            g.DrawString("The-fonso-bloss", f, b, made.X + 32, made.Y + 40);
         }
         string notes = AboutNotes();
         if (notes.Length > 0)
@@ -2102,7 +2099,7 @@ sealed class MainForm : Form
             }
         }
 
-        Rectangle up = new Rectangle(108, 408, 868, 92);
+        Rectangle up = new Rectangle(108, 396, 868, 92);
         FillCard(g, "cardUpdate", up, 18, Hot("cardUpdate"));
         SectionTitle(g, up, "UPDATES");
         using (Font f = new Font("Segoe UI", 8.5f))
