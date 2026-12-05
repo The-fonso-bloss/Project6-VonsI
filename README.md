@@ -77,6 +77,12 @@ copy (the folder that contains `game_scarlett_master.exe`), *Setup* sets the
 resolution, the card preset and the mouse, and **PLAY** starts it. Everything
 is remembered in `data\launcher.ini`.
 
+The card preset reads your video memory and sets itself: 4 GB gets 1024 MB for
+render targets and 800 MB of textures, 6 GB gets 1536 and 1200, 8 GB gets 2048
+and 1600. *Setup* shows the four parts of your PC at the top and has an
+**AUTO-SET FOR MY CARD** button to do it again after a hardware change. The
+resolution is yours to pick; nothing else needs touching.
+
 **`VonsI.cmd`** does the same without a window and reads the same
 `data\launcher.ini`; use it if you prefer a command file, or if the window
 cannot start on your machine. Its first run asks once where your Project 6
@@ -128,8 +134,10 @@ it to finish, then press PLAY.
 
 It reads your files and writes only that cache. It takes a few minutes and about
 700 MB of disk (measured: 22,778 shaders, 739 MB, 100 seconds on the Ryzen 5
-3600 machine), once per engine build. The card shows the engine's own last line,
-how much is cached, and a Stop button while it runs.
+3600 machine), once per engine build. While it runs, the same button becomes a bar: how
+many shaders are done, out of how many, and roughly how long is left. When it
+finishes the button disappears and only PLAY is left, so it is never a button
+that promises work without showing it.
 
 ## Updates
 
