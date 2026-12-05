@@ -973,6 +973,12 @@ sealed class MainForm : Form
     string statusNote = "";
     float pageIn = 1f;
     float fade = 0f;
+    // The page on its way out, kept as a picture so the two can cross over
+    // instead of one disappearing before the other arrives.
+    Bitmap pageSnap;
+    Bitmap pageFrame;
+    float pageOut = 1f;
+    bool painted;
 
     internal bool SettleForShot;
 
@@ -1089,6 +1095,8 @@ sealed class MainForm : Form
 
     void SetPage(string which)
     {
+        if (painted && which != page) CapturePage();
+        if (which != page) pageOut = 0f;
         page = which;
         pageIn = 0f;
         bool s = which == "settings";
@@ -1115,8 +1123,19 @@ sealed class MainForm : Form
         }
         if (pageIn < 1f)
         {
-            pageIn = Math.Min(1f, pageIn + 0.14f);
+            pageIn = Math.Min(1f, pageIn + 0.10f);
             dirty = true;
+        }
+        if (pageOut < 1f)
+        {
+            pageOut = Math.Min(1f, pageOut + 0.10f);
+            dirty = true;
+        }
+        else if (pageSnap != null)
+        {
+            // Off screen already: the picture is only kept while it shows.
+            pageSnap.Dispose();
+            pageSnap = null;
         }
 
         // the light that follows the pointer, easing instead of jumping
@@ -1170,6 +1189,8 @@ sealed class MainForm : Form
         // A translation that outlived the window would keep the CPU busy with
         // nothing on screen to stop it.
         if (shaders.Running) shaders.Stop();
+        if (pageSnap != null) { pageSnap.Dispose(); pageSnap = null; }
+        if (pageFrame != null) { pageFrame.Dispose(); pageFrame = null; }
         base.OnFormClosed(e);
     }
 
@@ -1191,16 +1212,82 @@ sealed class MainForm : Form
         DrawHeader(g);
         DrawRail(g);
 
-        // the page slides in a few pixels while it fades, instead of snapping
-        float offset = (1f - pageIn) * (1f - pageIn) * 16f;
-        GraphicsState state = g.Save();
-        g.TranslateTransform(0, offset);
+        // Pages change through pictures: the one leaving lifts away while the
+        // one arriving rises into its place, and the two cross over.
+        painted = true;
+        if (pageFrame == null || pageFrame.Width != Width || pageFrame.Height != Height)
+        {
+            if (pageFrame != null) pageFrame.Dispose();
+            pageFrame = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+        }
+        using (Graphics pg = Graphics.FromImage(pageFrame))
+        {
+            pg.SmoothingMode = SmoothingMode.AntiAlias;
+            pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            RenderPage(pg);
+        }
+
+        if (pageSnap != null)
+        {
+            float gone = Ease(pageOut);
+            Layer(g, pageSnap, 1f - gone, -20f * gone);
+        }
+        float here = Ease(pageIn);
+        Layer(g, pageFrame, here, 24f * (1f - here));
+
+        DrawFooter(g);
+    }
+
+    void CapturePage()
+    {
+        if (pageSnap != null) { pageSnap.Dispose(); pageSnap = null; }
+        if (Width <= 0 || Height <= 0) return;
+        pageSnap = new Bitmap(Width, Height);
+        using (Graphics pg = Graphics.FromImage(pageSnap))
+        {
+            pg.SmoothingMode = SmoothingMode.AntiAlias;
+            pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            RenderPage(pg);
+        }
+        hit.Clear();
+    }
+
+    void RenderPage(Graphics g)
+    {
         if (page == "play") DrawPlay(g);
         else if (page == "about") DrawAbout(g);
         else DrawSettings(g);
-        g.Restore(state);
+    }
 
-        DrawFooter(g);
+    // One picture over another at an opacity and an offset: drawn text cannot
+    // be faded on its own, but a picture of it can.
+    void Layer(Graphics g, Bitmap bmp, float alpha, float dy)
+    {
+        if (alpha >= 0.995f && Math.Abs(dy) < 0.5f)
+        {
+            g.DrawImageUnscaled(bmp, 0, 0);
+            return;
+        }
+        if (alpha <= 0.02f) return;
+        using (ImageAttributes ia = new ImageAttributes())
+        {
+            ColorMatrix m = new ColorMatrix();
+            m.Matrix33 = Math.Max(0f, Math.Min(1f, alpha));
+            ia.SetColorMatrix(m, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            g.DrawImage(bmp, new Rectangle(0, (int)Math.Round(dy), bmp.Width, bmp.Height),
+                0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
+        }
+    }
+
+    // Fast at the start, gentle at the end: the page arrives instead of sliding.
+    static float Ease(float t)
+    {
+        float u = 1f - Math.Max(0f, Math.Min(1f, t));
+        return 1f - u * u * u;
     }
 
     // Two soft pools of light that follow the pointer, one in the icon's
@@ -1948,7 +2035,7 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("Project 6 on a PC  ·  version " + Program.AppVersion + "  ·  free, and no game files inside", f, b, 238, 148);
+            g.DrawString("Project 6 on a PC  ·  version " + Program.AppVersion, f, b, 238, 148);
         }
 
         GhostButton(g, "openGithub", new Rectangle(head.Right - 164, head.Y + 30, 136, 34), "GitHub");
@@ -1956,47 +2043,22 @@ sealed class MainForm : Form
         {
             PrimaryButton(g, "openDiscord", new Rectangle(head.Right - 164, head.Y + 70, 136, 34), "Discord");
         }
-        else
-        {
-            using (Font f = new Font("Segoe UI", 7f))
-            using (SolidBrush b = new SolidBrush(Muted))
-            {
-                StringFormat c = new StringFormat();
-                c.Alignment = StringAlignment.Center;
-                g.DrawString("Discord invite goes in about.txt", f, b, new RectangleF(head.Right - 210, head.Y + 80, 182, 14), c);
-            }
-        }
 
-        Rectangle pack = new Rectangle(108, 204, 868, 160);
+        Rectangle pack = new Rectangle(108, 204, 868, 104);
         FillCard(g, "cardPack", pack, 18, 0f);
         SectionTitle(g, pack, "ABOUT THIS PACK");
-        string[] body = new string[]
+        using (Font f = new Font("Segoe UI", 9.5f))
+        using (SolidBrush b = new SolidBrush(Ink))
         {
-            "A window over the deVIant engine, a fork of VIctory, built for cards without native mesh shaders.",
-            "It adds keyboard prompts that match your keys, mouse look and bindings.ini, the game folder picker,",
-            "the shader button, the graphics settings, this window and a single-file installer.",
-            "The engine, its graphics host and the D3D12 translation are the work of its own authors.",
-            "No game files are included: play only with a copy you own."
-        };
-        using (Font f = new Font("Segoe UI", 8.8f))
-        {
-            int y = pack.Y + 48;
-            foreach (string line in body)
-            {
-                using (SolidBrush b = new SolidBrush(line.Length == 0 ? Muted : Ink))
-                {
-                    g.DrawString(line, f, b, pack.X + 32, y);
-                }
-                y += 17;
-            }
+            g.DrawString("A pack for the people it was made for, made by The-fonso-bloss.", f, b, pack.X + 32, pack.Y + 48);
         }
         using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ice))
         {
-            g.DrawString("License: GNU GPL v3  ·  the complete source ships with the pack.", f, b, pack.X + 32, pack.Y + 133);
+            g.DrawString("GNU GPL v3  ·  the source ships with the pack. No game files inside.", f, b, pack.X + 32, pack.Y + 74);
         }
 
-        Rectangle made = new Rectangle(108, 376, 868, 112);
+        Rectangle made = new Rectangle(108, 320, 868, 96);
         FillCard(g, "cardMade", made, 18, 0f);
         SectionTitle(g, made, "MADE BY");
         using (Font f = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold))
@@ -2007,11 +2069,7 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 8.2f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            StringFormat nowrap = new StringFormat();
-            nowrap.Trimming = StringTrimming.EllipsisCharacter;
-            nowrap.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString("Chose the engine build, wrote this window and the documentation, and ran all of it on a Ryzen 5 3600 with a GTX 1060 6 GB and 16 GB of RAM.",
-                f, b, new RectangleF(made.X + 32, made.Y + 66, made.Width - 64, 16), nowrap);
+            g.DrawString("Ryzen 5 3600  ·  GTX 1060 6 GB  ·  16 GB RAM", f, b, made.X + 32, made.Y + 64);
         }
         string notes = AboutNotes();
         if (notes.Length > 0)
@@ -2022,19 +2080,17 @@ sealed class MainForm : Form
                 StringFormat nowrap = new StringFormat();
                 nowrap.Trimming = StringTrimming.EllipsisCharacter;
                 nowrap.FormatFlags = StringFormatFlags.NoWrap;
-                g.DrawString(notes, f, b, new RectangleF(made.X + 32, made.Y + 86, made.Width - 64, 16), nowrap);
+                g.DrawString(notes, f, b, new RectangleF(made.X + 32, made.Y + 78, made.Width - 64, 16), nowrap);
             }
         }
 
-        Rectangle up = new Rectangle(108, 500, 868, 90);
+        Rectangle up = new Rectangle(108, 428, 868, 92);
         FillCard(g, "cardUpdate", up, 18, Hot("cardUpdate"));
         SectionTitle(g, up, "UPDATES");
         using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush b = new SolidBrush(updates.State == "available" ? Accent : Muted))
         {
-            string text = updates.Message;
-            if (updates.State == "available") text = updates.Message + "  Click the pill at the top right to install it here.";
-            g.DrawString(text, f, b, new RectangleF(up.X + 32, up.Y + 46, 560, 20));
+            g.DrawString(updates.Message, f, b, new RectangleF(up.X + 32, up.Y + 46, 600, 20));
         }
         GhostButton(g, "checkUpdate", new Rectangle(up.Right - 158, up.Y + 30, 126, 32), "Check again");
     }

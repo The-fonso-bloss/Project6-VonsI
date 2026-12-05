@@ -1,4 +1,1 @@
 VonsI is a free community project. Bring your own copy of the game.
-Built and tested on a Ryzen 5 3600 with a GTX 1060 6 GB, 16 GB of RAM.
-# Put your invite below, without the # at the front, to get a Discord button on this page:
-# discord: https://discord.gg/your-invite
