@@ -200,6 +200,10 @@ sealed class Settings
     public static readonly string[] ShortLevels = new string[] { "Max", "Low", "Med", "High" };
     public static readonly string[] Levels = new string[] { "Max performance", "Low", "Medium", "High" };
     public static readonly string[] Modes = new string[] { "1280x720", "1920x1080", "2560x1440", "3840x2160" };
+    // The Setup page offers 1600x900 as well; the quick panel keeps to four so
+    // its segments stay readable.
+    public static readonly string[] AllModes = new string[] { "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160" };
+    public static readonly string[] AllModeLabels = new string[] { "720p", "900p", "1080p", "1440p", "4K" };
     public bool MouseLook = true;
     public double Sensitivity = 1.0;
     public bool InvertY;
@@ -768,7 +772,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.3";
+    internal const string AppVersion = "1.4";
     internal static string Root;
 
     [STAThread]
@@ -946,6 +950,18 @@ static class Program
         form.ForcePaint();
         log.AppendLine(form.ClickOn("qs:1:0"));
         form.ForcePaint();
+        log.AppendLine(form.ClickOn("setup"));
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("preset:2") + "   (the Setup page's own preset row)");
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("mode:2") + "   (the Setup page's own resolution row)");
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("look") + "   (the switch turns itself off)");
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("invert") + "   (and this one on)");
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("sens") + "   (the slider takes the click where it landed)");
+        form.ForcePaint();
         log.AppendLine("settings now: " + form.SettingsState());
         try { if (backup != null) File.WriteAllText(ini, backup); }
         catch { }
@@ -1013,6 +1029,17 @@ sealed class MainForm : Form
     PointF glowTarget = new PointF(500f, 320f);
     float glowEnergy = 0.35f;
     readonly Dictionary<string, float> hot = new Dictionary<string, float>();
+    // Every control can be held down; the value eases so the press is seen.
+    readonly Dictionary<string, float> down = new Dictionary<string, float>();
+    float barTarget;
+    float barTexture;
+    float barWantTarget;
+    float barWantTexture;
+    // The two switches slide between off and on, so a click is seen.
+    float lookAt = 1f;
+    float invertAt;
+    bool sensDrag;
+    Rectangle sensRect;
     readonly Dictionary<string, Rectangle> hit = new Dictionary<string, Rectangle>();
 
     Settings settings;
@@ -1105,6 +1132,8 @@ sealed class MainForm : Form
         Controls.Add(trkSens);
 
         ApplyToControls();
+        lookAt = settings.MouseLook ? 1f : 0f;
+        invertAt = settings.InvertY ? 1f : 0f;
         railRow = RowOf(StartPage);
         railAt = railRow;
         if (StartPage != "play") SetPage(StartPage);
@@ -1155,11 +1184,14 @@ sealed class MainForm : Form
         page = which;
         railRow = RowOf(which);
         bool s = which == "settings";
-        cmbMode.Visible = s;
-        cmbPreset.Visible = s;
-        chkLook.Visible = s;
-        chkInvert.Visible = s;
-        trkSens.Visible = s;
+        // Resolution and card preset are drawn as segments on the page now, so
+        // the two dropdowns stay behind the scenes and are never shown.
+        cmbMode.Visible = false;
+        cmbPreset.Visible = false;
+        // Every control on this page is drawn now, so no native one is shown.
+        chkLook.Visible = false;
+        chkInvert.Visible = false;
+        trkSens.Visible = false;
         ApplyToControls();
         Invalidate();
     }
@@ -1209,21 +1241,24 @@ sealed class MainForm : Form
         if (hoverId.Length > 0 && !ids.Contains(hoverId)) ids.Add(hoverId);
         foreach (string id in ids)
         {
-            float current;
-            hot.TryGetValue(id, out current);
-            float target = id == hoverId ? 1f : 0f;
-            if (Math.Abs(current - target) < 0.01f)
-            {
-                if (current != target)
-                {
-                    hot[id] = target;
-                    dirty = true;
-                }
-                continue;
-            }
-            hot[id] = current + (target - current) * 0.22f;
+            if (Ease(id, hot, id == hoverId ? 1f : 0f, 0.22f)) dirty = true;
+            if (Ease(id, down, id == pressId ? 1f : 0f, 0.45f)) dirty = true;
+        }
+
+        // The memory bar slides to its new shares instead of jumping.
+        if (Math.Abs(barWantTarget - barTarget) > 0.001f || Math.Abs(barWantTexture - barTexture) > 0.001f)
+        {
+            barTarget += (barWantTarget - barTarget) * 0.2f;
+            barTexture += (barWantTexture - barTexture) * 0.2f;
             dirty = true;
         }
+
+        float wantLook = settings.MouseLook ? 1f : 0f;
+        if (Math.Abs(wantLook - lookAt) > 0.01f) { lookAt += (wantLook - lookAt) * 0.25f; dirty = true; }
+        else if (lookAt != wantLook) { lookAt = wantLook; dirty = true; }
+        float wantInvert = settings.InvertY ? 1f : 0f;
+        if (Math.Abs(wantInvert - invertAt) > 0.01f) { invertAt += (wantInvert - invertAt) * 0.25f; dirty = true; }
+        else if (invertAt != wantInvert) { invertAt = wantInvert; dirty = true; }
 
         if (dirty) Invalidate();
     }
@@ -1232,6 +1267,27 @@ sealed class MainForm : Form
     {
         float v;
         return hot.TryGetValue(id, out v) ? v : 0f;
+    }
+
+    float Pressed(string id)
+    {
+        float v;
+        return down.TryGetValue(id, out v) ? v : 0f;
+    }
+
+    // Moves one eased value towards its target; true when it still has to move.
+    static bool Ease(string id, Dictionary<string, float> map, float want, float rate)
+    {
+        float current;
+        map.TryGetValue(id, out current);
+        if (Math.Abs(current - want) < 0.01f)
+        {
+            if (current == want) return false;
+            map[id] = want;
+            return true;
+        }
+        map[id] = current + (want - current) * rate;
+        return true;
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -1338,9 +1394,10 @@ sealed class MainForm : Form
             Rectangle pill = new Rectangle(688, 13, 232, 30);
             hit["installUpdate"] = pill;
             float h = Hot("installUpdate");
-            using (GraphicsPath p = Round(pill, 15))
+            Rectangle body = Rectangle.Inflate(pill, -(int)Math.Round(Pressed("installUpdate") * 2f), -(int)Math.Round(Pressed("installUpdate") * 2f));
+            using (GraphicsPath p = Round(body, 15))
             {
-                using (LinearGradientBrush b = new LinearGradientBrush(pill, Lerp(Brand, Color.White, h * 0.2f), Accent, 20f))
+                using (LinearGradientBrush b = new LinearGradientBrush(body, Lerp(Brand, Color.White, h * 0.2f), Accent, 20f))
                     g.FillPath(b, p);
             }
             using (Font f = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold))
@@ -1349,7 +1406,7 @@ sealed class MainForm : Form
                 StringFormat c = new StringFormat();
                 c.Alignment = StringAlignment.Center;
                 c.LineAlignment = StringAlignment.Center;
-                g.DrawString("Update " + updates.Tag + "  ·  install", f, b, pill, c);
+                g.DrawString("Update " + updates.Tag + "  ·  install", f, b, body, c);
             }
         }
     }
@@ -1378,7 +1435,7 @@ sealed class MainForm : Form
         hit[id] = r;
         float h = Hot(id);
         float on = Math.Max(0f, 1f - Math.Abs(railAt - row));
-        float drift = h * 3f;
+        float drift = h * 3f + Pressed(id) * 2f;
         int kind = row;
 
         using (GraphicsPath p = Round(r, 14))
@@ -1628,23 +1685,23 @@ sealed class MainForm : Form
         int rowY = r.Y + 54;
 
         QuickRow(g, iconX, labelX, rowY, 0, "Controls");
-        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "Keyboard", "Controller" }, settings.Controls == "pad" ? 1 : 0, 0);
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "Keyboard", "Controller" }, settings.Controls == "pad" ? 1 : 0, "qs:0:");
 
         rowY += 38;
         QuickRow(g, iconX, labelX, rowY, 1, "Graphics");
-        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), Settings.ShortLevels, Math.Max(0, Math.Min(3, settings.Level)), 1);
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), Settings.ShortLevels, Math.Max(0, Math.Min(3, settings.Level)), "qs:1:");
 
         rowY += 38;
         QuickRow(g, iconX, labelX, rowY, 2, "Resolution");
-        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "720p", "1080p", "1440p", "4K" }, Array.IndexOf(Settings.Modes, settings.Mode), 2);
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "720p", "1080p", "1440p", "4K" }, Array.IndexOf(Settings.Modes, settings.Mode), "qs:2:");
 
         rowY += 38;
         QuickRow(g, iconX, labelX, rowY, 3, "Mouse look");
-        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "On", "Off" }, settings.MouseLook ? 0 : 1, 3);
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "On", "Off" }, settings.MouseLook ? 0 : 1, "qs:3:");
 
         rowY += 38;
         QuickRow(g, iconX, labelX, rowY, 4, "Invert Y");
-        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "On", "Off" }, settings.InvertY ? 0 : 1, 4);
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "On", "Off" }, settings.InvertY ? 0 : 1, "qs:4:");
 
         using (Pen pen = new Pen(Color.FromArgb(38, Edge), 1f))
         {
@@ -1736,26 +1793,30 @@ sealed class MainForm : Form
         }
     }
 
-    void Segments(Graphics g, Rectangle area, string[] labels, int selected, int row)
+    // One row of choices that press like buttons. The prefix names the ids, so
+    // the quick panel and the Setup page can each own their own row.
+    void Segments(Graphics g, Rectangle area, string[] labels, int selected, string prefix)
     {
         int gap = 4;
         int w = (area.Width - gap * (labels.Length - 1)) / labels.Length;
         for (int i = 0; i < labels.Length; i++)
         {
             Rectangle r = new Rectangle(area.X + i * (w + gap), area.Y, w, area.Height);
-            string id = "qs:" + row + ":" + i;
+            string id = prefix + i;
             hit[id] = r;
             float h = Hot(id);
+            float press = Pressed(id);
             bool on = i == selected;
-            using (GraphicsPath p = Round(r, 9))
+            Rectangle body = Rectangle.Inflate(r, -(int)Math.Round(press * 2f), -(int)Math.Round(press * 2f));
+            using (GraphicsPath p = Round(body, 9))
             {
                 if (on)
                 {
-                    using (LinearGradientBrush b = new LinearGradientBrush(r, Accent, BrandDeep, 20f)) g.FillPath(b, p);
+                    using (LinearGradientBrush b = new LinearGradientBrush(body, Accent, BrandDeep, 20f)) g.FillPath(b, p);
                 }
                 else
                 {
-                    using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 30 * h), 34, 44, 60))) g.FillPath(b, p);
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 30 * h - 10 * press), 34, 44, 60))) g.FillPath(b, p);
                 }
                 using (Pen pen = new Pen(on ? Color.FromArgb(0, 0, 0, 0) : Lerp(Edge, Accent, h), 1f)) g.DrawPath(pen, p);
             }
@@ -1766,7 +1827,7 @@ sealed class MainForm : Form
                 c.Alignment = StringAlignment.Center;
                 c.LineAlignment = StringAlignment.Center;
                 c.FormatFlags = StringFormatFlags.NoWrap;
-                g.DrawString(labels[i], f, b, r, c);
+                g.DrawString(labels[i], f, b, body, c);
             }
         }
     }
@@ -1805,7 +1866,8 @@ sealed class MainForm : Form
         int controlRight = gfx.Right - 252;
 
         SettingRow(g, gfx, row, "Resolution", "The reported mode and the window; the title draws its own scene size.", false);
-        Place(cmbMode, controlRight, row - 4, 220, 26);
+        Segments(g, new Rectangle(controlRight, row - 4, 220, 26), Settings.AllModeLabels,
+            Math.Max(0, Array.IndexOf(Settings.AllModes, settings.Mode)), "mode:");
 
         row += 36;
         int presetTargets, presetTextures;
@@ -1813,22 +1875,21 @@ sealed class MainForm : Form
         SettingRow(g, gfx, row, "Card preset", settings.CardGb > 0
             ? presetTargets + " MB for render targets, " + presetTextures + " MB of textures."
             : "Standard: what the engine uses when nothing else is set.", false);
-        Place(cmbPreset, controlRight, row - 4, 220, 26);
+        Segments(g, new Rectangle(controlRight, row - 4, 220, 26), Settings.ShortLevels,
+            Math.Max(0, Math.Min(3, settings.Level)), "preset:");
+        BudgetBar(g, new Rectangle(controlRight, row + 25, 220, 5), settings.CardGb * 1024, presetTargets, presetTextures);
 
         row += 36;
         SettingRow(g, gfx, row, "Mouse look", "The mouse steers the camera while the game is focused.", false);
-        chkLook.Location = new Point(controlRight, row);
-        chkLook.Size = new Size(120, 24);
+        ToggleSwitch(g, "look", new Rectangle(controlRight, row - 2, 46, 24), lookAt);
 
         row += 36;
         SettingRow(g, gfx, row, "Invert mouse Y", "Pushing the mouse forward looks up instead of down.", false);
-        chkInvert.Location = new Point(controlRight, row);
-        chkInvert.Size = new Size(140, 24);
+        ToggleSwitch(g, "invert", new Rectangle(controlRight, row - 2, 46, 24), invertAt);
 
         row += 36;
         SettingRow(g, gfx, row, "Mouse sensitivity", "Multiplying the title's own mouse scale (1.0 is what it ships with).", true);
-        trkSens.Location = new Point(controlRight - 34, row - 8);
-        trkSens.Size = new Size(190, 40);
+        SensitivitySlider(g, new Rectangle(controlRight - 34, row + 2, 190, 22), settings.Sensitivity);
         using (Font f = new Font("Segoe UI Semibold", 11f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
@@ -1957,6 +2018,92 @@ sealed class MainForm : Form
                 }
             }
         }
+    }
+
+    // A switch with a knob that slides, so turning something on is seen and not
+    // only read.
+    void ToggleSwitch(Graphics g, string id, Rectangle r, float on)
+    {
+        hit[id] = r;
+        float h = Hot(id);
+        float press = Pressed(id);
+        Rectangle body = Rectangle.Inflate(r, -(int)Math.Round(press * 1f), -(int)Math.Round(press * 1f));
+        using (GraphicsPath p = Round(body, body.Height / 2))
+        {
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(38, 46, 60))) g.FillPath(b, p);
+            int lit = (int)(120 * Math.Max(0f, Math.Min(1f, on)));
+            if (lit > 0)
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(lit, Brand))) g.FillPath(b, p);
+            using (Pen pen = new Pen(Lerp(Edge, Brand, on), 1f)) g.DrawPath(pen, p);
+        }
+        int d = body.Height - 6;
+        int x = body.X + 3 + (int)Math.Round((body.Width - 6 - d) * Math.Max(0f, Math.Min(1f, on)));
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(246, 249, 255))) g.FillEllipse(b, x, body.Y + 3, d, d);
+        using (Font f = new Font("Segoe UI", 8f))
+        using (SolidBrush b = new SolidBrush(Lerp(Muted, Ink, Math.Max(on, h))))
+        {
+            g.DrawString(on > 0.5f ? "On" : "Off", f, b, body.Right + 10, body.Y + (body.Height - 15) / 2f);
+        }
+    }
+
+    // The value is the title's own mouse scale, 0.4 to 2.0.
+    void SensitivitySlider(Graphics g, Rectangle r, double value)
+    {
+        hit["sens"] = r;
+        sensRect = r;
+        int cy = r.Y + r.Height / 2;
+        using (Pen pen = new Pen(Color.FromArgb(44, Edge), 6f))
+        {
+            pen.StartCap = LineCap.Round;
+            pen.EndCap = LineCap.Round;
+            g.DrawLine(pen, r.X + 7, cy, r.Right - 7, cy);
+        }
+        double frac = Math.Max(0.0, Math.Min(1.0, (value - 0.4) / 1.6));
+        int at = r.X + 7 + (int)Math.Round((r.Width - 14) * frac);
+        using (Pen pen = new Pen(Lerp(Accent, Brand, (float)frac), 6f))
+        {
+            pen.StartCap = LineCap.Round;
+            pen.EndCap = LineCap.Round;
+            g.DrawLine(pen, r.X + 7, cy, at, cy);
+        }
+        float h = Hot("sens");
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(240, 246, 255))) g.FillEllipse(b, at - 7, cy - 7, 14, 14);
+        using (Pen pen = new Pen(Lerp(Accent, Color.White, h), 2f)) g.DrawEllipse(pen, at - 7, cy - 7, 14, 14);
+    }
+
+    void SetSensitivity(int x)
+    {
+        if (sensRect.Width <= 14) return;
+        double frac = (x - (sensRect.X + 7)) / (double)(sensRect.Width - 14);
+        frac = Math.Max(0.0, Math.Min(1.0, frac));
+        double value = Math.Round((0.4 + frac * 1.6) * 10.0) / 10.0;
+        if (value < 0.4) value = 0.4;
+        if (value > 2.0) value = 2.0;
+        if (Math.Abs(value - settings.Sensitivity) < 0.001) return;
+        settings.Sensitivity = value;
+        SaveAndRefresh();
+    }
+
+    // What the preset actually does to the card: how much of it goes to render
+    // targets, how much to textures, and the rest is left alone. The bars slide
+    // to their new shares instead of jumping straight there.
+    void BudgetBar(Graphics g, Rectangle r, int cardMb, int targets, int textures)
+    {
+        barWantTarget = cardMb > 0 ? Math.Min(1f, targets / (float)cardMb) : 0f;
+        barWantTexture = cardMb > 0 ? Math.Min(1f - barWantTarget, textures / (float)cardMb) : 0f;
+
+        using (GraphicsPath p = Round(r, 2))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 34, 44, 60))) g.FillPath(b, p);
+
+        GraphicsState state = g.Save();
+        using (GraphicsPath clip = Round(r, 2)) g.SetClip(clip);
+        int w1 = (int)Math.Round(r.Width * Math.Max(0f, Math.Min(1f, barTarget)));
+        int w2 = (int)Math.Round(r.Width * Math.Max(0f, Math.Min(1f, barTexture)));
+        if (w1 > 0)
+            using (SolidBrush b = new SolidBrush(Accent)) g.FillRectangle(b, r.X, r.Y, w1, r.Height);
+        if (w2 > 0)
+            using (SolidBrush b = new SolidBrush(Brand)) g.FillRectangle(b, r.X + w1, r.Y, Math.Min(w2, r.Width - w1), r.Height);
+        g.Restore(state);
     }
 
     void SettingRow(Graphics g, Rectangle card, int y, string label, string note, bool last)
@@ -2235,9 +2382,11 @@ sealed class MainForm : Form
         Rectangle r = new Rectangle(card.Right - 92, card.Y + 32, 74, 24);
         hit[id] = r;
         float h = Hot(id);
-        using (GraphicsPath p = Round(r, 9))
+        float press = Pressed(id);
+        Rectangle body = Rectangle.Inflate(r, -(int)Math.Round(press * 1.5f), -(int)Math.Round(press * 1.5f));
+        using (GraphicsPath p = Round(body, 9))
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(h > 0f ? (int)(28 + 60 * h) : 22, Brand))) g.FillPath(b, p);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(h > 0f ? (int)(28 + 60 * h - 14 * press) : 22, Brand))) g.FillPath(b, p);
             using (Pen pen = new Pen(Color.FromArgb(70 + (int)(120 * h), Brand), 1f)) g.DrawPath(pen, p);
         }
         using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
@@ -2246,7 +2395,7 @@ sealed class MainForm : Form
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
             c.LineAlignment = StringAlignment.Center;
-            g.DrawString(text, f, b, r, c);
+            g.DrawString(text, f, b, body, c);
         }
     }
 
@@ -2271,13 +2420,15 @@ sealed class MainForm : Form
     {
         hit[id] = r;
         float h = Hot(id);
-        using (GraphicsPath p = Round(Rectangle.Inflate(r, 3, 3), 14))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(32 + 52 * h), Brand)))
+        float press = Pressed(id);
+        Rectangle body = Rectangle.Inflate(r, -(int)Math.Round(press * 2f), -(int)Math.Round(press * 2f));
+        using (GraphicsPath p = Round(Rectangle.Inflate(body, 3, 3), 14))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(32 + 52 * h - 20 * press), Brand)))
         {
             g.FillPath(b, p);
         }
-        using (GraphicsPath p = Round(r, 12))
-        using (LinearGradientBrush b = new LinearGradientBrush(r, Lerp(Brand, Color.White, h * 0.16f), BrandDeep, 20f))
+        using (GraphicsPath p = Round(body, 12))
+        using (LinearGradientBrush b = new LinearGradientBrush(body, Lerp(Brand, Color.White, h * 0.16f), BrandDeep, 20f))
         {
             g.FillPath(b, p);
         }
@@ -2287,7 +2438,7 @@ sealed class MainForm : Form
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
             c.LineAlignment = StringAlignment.Center;
-            g.DrawString(text, f, b, r, c);
+            g.DrawString(text, f, b, body, c);
         }
     }
 
@@ -2309,14 +2460,16 @@ sealed class MainForm : Form
             }
             return;
         }
-        Rectangle glowRect = Rectangle.Inflate(r, 3, 3);
+        float press = Pressed(id);
+        Rectangle body = Rectangle.Inflate(r, -(int)Math.Round(press * 2f), -(int)Math.Round(press * 2f));
+        Rectangle glowRect = Rectangle.Inflate(body, 3, 3);
         using (GraphicsPath p = Round(glowRect, 14))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 40 * h), Brand)))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 40 * h - 16 * press), Brand)))
         {
             g.FillPath(b, p);
         }
-        using (GraphicsPath p = Round(r, 12))
-        using (LinearGradientBrush b = new LinearGradientBrush(r,
+        using (GraphicsPath p = Round(body, 12))
+        using (LinearGradientBrush b = new LinearGradientBrush(body,
             Lerp(Accent, Color.White, h * 0.18f), Lerp(BrandDeep, Accent, h * 0.5f), 20f))
         {
             g.FillPath(b, p);
@@ -2327,7 +2480,7 @@ sealed class MainForm : Form
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
             c.LineAlignment = StringAlignment.Center;
-            g.DrawString("▶  " + text, f, b, r, c);
+            g.DrawString("▶  " + text, f, b, body, c);
         }
     }
 
@@ -2335,9 +2488,11 @@ sealed class MainForm : Form
     {
         hit[id] = r;
         float h = Hot(id);
-        using (GraphicsPath p = Round(r, 10))
+        float press = Pressed(id);
+        Rectangle body = Rectangle.Inflate(r, -(int)Math.Round(press * 1.5f), -(int)Math.Round(press * 1.5f));
+        using (GraphicsPath p = Round(body, 10))
         {
-            using (SolidBrush b = new SolidBrush(Lerp(Color.FromArgb(24, 32, 42), Color.FromArgb(38, 50, 64), h))) g.FillPath(b, p);
+            using (SolidBrush b = new SolidBrush(Lerp(Color.FromArgb(24, 32, 42), Color.FromArgb(38, 50, 64), h - press * 0.5f))) g.FillPath(b, p);
             using (Pen pen = new Pen(Lerp(Edge, Accent, h), 1f)) g.DrawPath(pen, p);
         }
         using (Font f = new Font("Segoe UI", 9f, FontStyle.Bold))
@@ -2346,7 +2501,7 @@ sealed class MainForm : Form
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
             c.LineAlignment = StringAlignment.Center;
-            g.DrawString(text, f, b, r, c);
+            g.DrawString(text, f, b, body, c);
         }
     }
 
@@ -2476,7 +2631,9 @@ sealed class MainForm : Form
     internal string QuickRectState() { return quickRect.ToString(); }
     internal string SettingsState()
     {
-        return "controls=" + settings.Controls + " level=" + settings.Level + " mode=" + settings.Mode;
+        return "controls=" + settings.Controls + " level=" + settings.Level + " mode=" + settings.Mode
+            + " look=" + settings.MouseLook + " invert=" + settings.InvertY
+            + " sens=" + settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture);
     }
 
     internal string ClickOn(string id)
@@ -2496,7 +2653,8 @@ sealed class MainForm : Form
 
     internal bool SettingsControlsVisible()
     {
-        return cmbMode.Visible && cmbPreset.Visible && trkSens.Visible;
+        return hit.ContainsKey("preset:3") && hit.ContainsKey("mode:4")
+            && hit.ContainsKey("look") && hit.ContainsKey("invert") && hit.ContainsKey("sens");
     }
 
     internal string HitList()
@@ -2563,18 +2721,20 @@ sealed class MainForm : Form
     static bool Actionable(string id)
     {
         if (id.Length == 0) return false;
-        if (id.StartsWith("qs:")) return true;
+        if (id.StartsWith("qs:") || id.StartsWith("mode:") || id.StartsWith("preset:")) return true;
         return id == "quickHeader" || id == "allSettings"
             || id == "play" || id == "setup" || id == "about" || id == "back" || id == "playButton"
             || id == "rebuild" || id == "logs" || id == "changeFolder" || id == "changeFolder2"
             || id == "changeFolder3" || id == "changeGfx" || id == "changeGfx2" || id == "min" || id == "close"
             || id == "runShaders" || id == "stopShaders" || id == "openCache" || id == "autoFit"
+            || id == "look" || id == "invert"
             || id == "checkUpdate" || id == "installUpdate" || id == "openGithub" || id == "openDiscord";
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (SettleForShot) return;
+        if (sensDrag) SetSensitivity(e.Location.X);
         glowTarget = new PointF(e.Location.X, e.Location.Y);
         string id = HitAt(e.Location);
         if (id != hoverId)
@@ -2601,6 +2761,7 @@ sealed class MainForm : Form
             return;
         }
         pressId = HitAt(e.Location);
+        if (e.Button == MouseButtons.Left && pressId == "sens") { sensDrag = true; SetSensitivity(e.X); }
         base.OnMouseDown(e);
     }
 
@@ -2608,6 +2769,7 @@ sealed class MainForm : Form
     {
         string id = pressId;
         pressId = "";
+        sensDrag = false;
         if (e.Button == MouseButtons.Left && id.Length > 0 && id == HitAt(e.Location) && Actionable(id)) Act(id);
         base.OnMouseUp(e);
     }
@@ -2628,6 +2790,8 @@ sealed class MainForm : Form
         if (id == "openGithub") { OpenLink("https://github.com/The-fonso-bloss/Project6-VonsI"); return; }
         if (id == "openDiscord") { OpenLink(DiscordInvite()); return; }
         if (id == "autoFit") { AutoFit(true); return; }
+        if (id == "look") { settings.MouseLook = !settings.MouseLook; SaveAndRefresh(); return; }
+        if (id == "invert") { settings.InvertY = !settings.InvertY; SaveAndRefresh(); return; }
         if (id == "quickHeader") { quickOpen = !quickOpen; Invalidate(); return; }
         if (id == "allSettings") { SetPage("settings"); return; }
         if (id.StartsWith("qs:"))
@@ -2641,6 +2805,17 @@ sealed class MainForm : Form
                 else if (row == 2 && pick >= 0 && pick < Settings.Modes.Length) settings.Mode = Settings.Modes[pick];
                 else if (row == 3) settings.MouseLook = pick == 0;
                 else if (row == 4) settings.InvertY = pick == 0;
+            }
+            SaveAndRefresh();
+            return;
+        }
+        if (id.StartsWith("mode:") || id.StartsWith("preset:"))
+        {
+            int pick;
+            if (int.TryParse(id.Substring(id.IndexOf(':') + 1), out pick))
+            {
+                if (id.StartsWith("mode:") && pick >= 0 && pick < Settings.AllModes.Length) settings.Mode = Settings.AllModes[pick];
+                else if (id.StartsWith("preset:") && pick >= 0 && pick < Settings.ShortLevels.Length) settings.Level = pick;
             }
             SaveAndRefresh();
             return;
