@@ -1545,79 +1545,109 @@ sealed class MainForm : Form
 
     void DrawAbout(Graphics g)
     {
-        Rectangle head = new Rectangle(108, 76, 868, 152);
+        string discord = DiscordInvite();
+
+        Rectangle head = new Rectangle(108, 76, 868, 116);
         FillCard(g, "cardAbout", head, 18, 0f);
-        Rectangle tile = new Rectangle(136, 100, 88, 104);
+        Rectangle tile = new Rectangle(132, 92, 84, 84);
         using (GraphicsPath p = Round(tile, 14))
         {
             using (SolidBrush b = new SolidBrush(Color.FromArgb(13, 18, 24))) g.FillPath(b, p);
             using (Pen pen = new Pen(Color.FromArgb(110, Brand), 1.2f)) g.DrawPath(pen, p);
         }
-        DrawMonogram(g, new Rectangle(tile.X + 10, tile.Y + 16, 68, 68));
-        using (Font f = new Font("Segoe UI Semibold", 21f, FontStyle.Bold))
+        DrawMonogram(g, new Rectangle(tile.X + 12, tile.Y + 12, 60, 60));
+        using (Font f = new Font("Segoe UI Semibold", 19f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString("VonsI", f, b, 248, 100);
+            g.DrawString("VonsI", f, b, 236, 90);
         }
-        using (Font f = new Font("Segoe UI", 9f))
+        using (Font f = new Font("Segoe UI", 7.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Brand))
         {
-            g.DrawString("Project 6 on a PC  ·  version " + Program.AppVersion, f, b, 248, 136);
+            g.DrawString("M A D E   B Y   T H E - F O N S O - B L O S S", f, b, 238, 126);
         }
         using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("by The-fonso-bloss  ·  github.com/The-fonso-bloss/Project6-VonsI", f, b, 248, 158);
-            g.DrawString("A window over the deVIant/VIctory engine, with keyboard prompts, a game folder picker and these settings.", f, b, new RectangleF(248, 180, 700, 20));
+            g.DrawString("Project 6 on a PC  ·  version " + Program.AppVersion + "  ·  free, and no game files inside", f, b, 238, 148);
         }
 
-        Rectangle notes = new Rectangle(108, 240, 868, 240);
-        FillCard(g, "cardNotes", notes, 18, 0f);
-        SectionTitle(g, notes, "ABOUT THE PORT");
+        GhostButton(g, "openGithub", new Rectangle(head.Right - 164, head.Y + 30, 136, 34), "GitHub");
+        if (discord.Length > 0)
+        {
+            PrimaryButton(g, "openDiscord", new Rectangle(head.Right - 164, head.Y + 70, 136, 34), "Discord");
+        }
+        else
+        {
+            using (Font f = new Font("Segoe UI", 7f))
+            using (SolidBrush b = new SolidBrush(Muted))
+            {
+                StringFormat c = new StringFormat();
+                c.Alignment = StringAlignment.Center;
+                g.DrawString("Discord invite goes in about.txt", f, b, new RectangleF(head.Right - 210, head.Y + 80, 182, 14), c);
+            }
+        }
+
+        Rectangle pack = new Rectangle(108, 204, 868, 160);
+        FillCard(g, "cardPack", pack, 18, 0f);
+        SectionTitle(g, pack, "ABOUT THIS PACK");
         string[] body = new string[]
         {
-            "This pack is a launcher plus a ready-to-build copy of the experimental deVIant engine, a fork of VIctory,",
-            "by its own authors: the graphics host, the D3D12 translation and the measurements are theirs.",
-            "What this adds: keyboard button prompts that match your keys, mouse look, bindings.ini, a launcher",
-            "that does the whole job in one double-click, a single-file installer, and this documentation.",
-            "",
-            "No game files are included. You must own the game, and only play it with a copy you own.",
-            "License: GNU GPL v3, the same as the engine. The complete source ships with the pack."
+            "A window over the deVIant engine, a fork of VIctory, built for cards without native mesh shaders.",
+            "It adds keyboard prompts that match your keys, mouse look and bindings.ini, the game folder picker,",
+            "the shader button, the graphics settings, this window and a single-file installer.",
+            "The engine, its graphics host and the D3D12 translation are the work of its own authors.",
+            "No game files are included: play only with a copy you own."
         };
-        using (Font f = new Font("Segoe UI", 8.5f))
+        using (Font f = new Font("Segoe UI", 8.8f))
         {
-            int y = notes.Y + 52;
+            int y = pack.Y + 48;
             foreach (string line in body)
             {
-                using (SolidBrush b = new SolidBrush(line.Length == 0 ? Muted : (line.StartsWith("No game files") || line.StartsWith("License:") ? Ice : Muted)))
+                using (SolidBrush b = new SolidBrush(line.Length == 0 ? Muted : Ink))
                 {
-                    g.DrawString(line, f, b, notes.X + 32, y);
+                    g.DrawString(line, f, b, pack.X + 32, y);
                 }
                 y += 17;
             }
         }
-        string extra = AboutNotes();
-        if (extra.Length > 0)
+        using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Ice))
         {
-            using (Font f = new Font("Segoe UI Semibold", 8f, FontStyle.Bold))
-            using (SolidBrush b = new SolidBrush(Brand))
+            g.DrawString("License: GNU GPL v3  ·  the complete source ships with the pack.", f, b, pack.X + 32, pack.Y + 133);
+        }
+
+        Rectangle made = new Rectangle(108, 376, 868, 112);
+        FillCard(g, "cardMade", made, 18, 0f);
+        SectionTitle(g, made, "MADE BY");
+        using (Font f = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Ink))
+        {
+            g.DrawString("The-fonso-bloss", f, b, made.X + 32, made.Y + 42);
+        }
+        using (Font f = new Font("Segoe UI", 8.2f))
+        using (SolidBrush b = new SolidBrush(Muted))
+        {
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString("Chose the engine build, wrote this window and the documentation, and ran all of it on a Ryzen 5 3600 with a GTX 1060 6 GB and 16 GB of RAM.",
+                f, b, new RectangleF(made.X + 32, made.Y + 66, made.Width - 64, 16), nowrap);
+        }
+        string notes = AboutNotes();
+        if (notes.Length > 0)
+        {
+            using (Font f = new Font("Segoe UI", 8.2f))
+            using (SolidBrush b = new SolidBrush(Ice))
             {
-                g.DrawString("NOTES", f, b, notes.X + 32, notes.Y + 182);
-            }
-            using (Font f = new Font("Segoe UI", 8.5f))
-            using (SolidBrush b = new SolidBrush(Ink))
-            {
-                string[] lines = extra.Replace("\r", "").Split('\n');
-                int y = notes.Y + 200;
-                for (int i = 0; i < lines.Length && i < 3; i++)
-                {
-                    g.DrawString(lines[i], f, b, notes.X + 32, y);
-                    y += 16;
-                }
+                StringFormat nowrap = new StringFormat();
+                nowrap.Trimming = StringTrimming.EllipsisCharacter;
+                nowrap.FormatFlags = StringFormatFlags.NoWrap;
+                g.DrawString(notes, f, b, new RectangleF(made.X + 32, made.Y + 86, made.Width - 64, 16), nowrap);
             }
         }
 
-        Rectangle up = new Rectangle(108, 492, 868, 94);
+        Rectangle up = new Rectangle(108, 500, 868, 90);
         FillCard(g, "cardUpdate", up, 18, Hot("cardUpdate"));
         SectionTitle(g, up, "UPDATES");
         using (Font f = new Font("Segoe UI", 8.5f))
@@ -1625,26 +1655,58 @@ sealed class MainForm : Form
         {
             string text = updates.Message;
             if (updates.State == "available") text = updates.Message + "  Click the pill at the top right to install it here.";
-            g.DrawString(text, f, b, new RectangleF(up.X + 32, up.Y + 44, 560, 20));
-        }
-        using (Font f = new Font("Segoe UI", 7.5f))
-        using (SolidBrush b = new SolidBrush(Muted))
-        {
-            g.DrawString("about.txt next to VonsI.exe is shown above, under NOTES, when it exists.", f, b, new RectangleF(up.X + 32, up.Y + 64, 560, 18));
+            g.DrawString(text, f, b, new RectangleF(up.X + 32, up.Y + 46, 560, 20));
         }
         GhostButton(g, "checkUpdate", new Rectangle(up.Right - 158, up.Y + 30, 126, 32), "Check again");
     }
 
-    static string AboutNotes()
+    // A line in about.txt like  discord: https://discord.gg/xxxx  becomes the
+    // page's Join button, so the invite lives in a text file, not in the exe.
+    static string DiscordInvite()
+    {
+        foreach (string line in AboutLines())
+        {
+            string trimmed = line.Trim();
+            if (trimmed.StartsWith("#")) continue;
+            int colon = trimmed.IndexOf(':');
+            if (colon <= 0) continue;
+            string key = trimmed.Substring(0, colon).Trim().ToLowerInvariant();
+            if (key != "discord" && key != "discord invite" && key != "invite") continue;
+            string url = trimmed.Substring(colon + 1).Trim();
+            if (url.StartsWith("http://") || url.StartsWith("https://")) return url;
+        }
+        return "";
+    }
+
+    static string[] AboutLines()
     {
         try
         {
             string file = Path.Combine(Program.Root, "about.txt");
-            if (!File.Exists(file)) return "";
-            string text = File.ReadAllText(file).Trim();
-            return text.Length > 600 ? text.Substring(0, 600) : text;
+            if (!File.Exists(file)) return new string[0];
+            return File.ReadAllText(file).Replace("\r", "").Split('\n');
         }
-        catch { return ""; }
+        catch { return new string[0]; }
+    }
+
+    static string AboutNotes()
+    {
+        System.Text.StringBuilder built = new System.Text.StringBuilder();
+        foreach (string line in AboutLines())
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#")) continue;
+            int colon = trimmed.IndexOf(':');
+            if (colon > 0)
+            {
+                string key = trimmed.Substring(0, colon).Trim().ToLowerInvariant();
+                if (key == "discord" || key == "discord invite" || key == "invite") continue;
+            }
+            if (built.Length > 0) built.Append("  ·  ");
+            built.Append(trimmed);
+        }
+        string text = built.ToString();
+        return text.Length > 190 ? text.Substring(0, 189) + "…" : text;
     }
 
     // ---- small drawing helpers ------------------------------------------
@@ -2022,6 +2084,8 @@ sealed class MainForm : Form
         if (id == "changeGfx" || id == "changeGfx2") { SetPage("settings"); return; }
         if (id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3") { PickFolder(); return; }
         if (id == "about") { if (page != "about") SetPage("about"); return; }
+        if (id == "openGithub") { OpenLink("https://github.com/The-fonso-bloss/Project6-VonsI"); return; }
+        if (id == "openDiscord") { OpenLink(DiscordInvite()); return; }
         if (id == "runShaders") { RunShaders(); return; }
         if (id == "stopShaders") { shaders.Stop(); return; }
         if (id == "openCache") { OpenCache(); return; }
@@ -2068,6 +2132,17 @@ sealed class MainForm : Form
         if (engine.Length == 0 || game.Length == 0) { Invalidate(); return; }
         shaders.Start(engine, game);
         Invalidate();
+    }
+
+    void OpenLink(string url)
+    {
+        if (url.Length == 0) return;
+        try { Process.Start(url); }
+        catch
+        {
+            try { Process.Start("cmd.exe", "/c start \"\" \"" + url + "\""); }
+            catch (Exception ex) { statusNote = "Could not open the link: " + ex.Message; Invalidate(); }
+        }
     }
 
     void OpenCache()

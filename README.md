@@ -151,9 +151,19 @@ on, the license and the state of the updates. **Setup** shows this PC at the top
 — processor, card, memory and Windows — read when the window opens, so a bug
 report can start with what the machine actually is.
 
-If a file called `about.txt` sits next to `VonsI.exe`, its first lines are shown
-on the About page under **NOTES**. Write whatever you want people to read there
-— plain text, a few lines — and it travels inside the pack and the installer.
+If a file called `about.txt` sits next to `VonsI.exe`, its plain lines are shown
+on the About page, under Made by. Write whatever you want people to read there —
+a few lines — and it travels inside the pack and the installer.
+
+A line of the form
+
+```
+discord: https://discord.gg/your-invite
+```
+
+turns into a **Discord** button on that page, so the invite lives in a text file
+instead of inside the program. Lines starting with `#` are ignored, which is why
+the shipped `about.txt` keeps the example commented out until you have a real one.
 
 ## Controls
 
