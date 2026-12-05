@@ -134,8 +134,10 @@ rem  binary the build leaves; a pack whose stamp is different (or missing)
 rem  builds again, so an engine fix reaches an install that already has one
 rem  without anyone deleting files by hand. Bump it whenever the engine's
 rem  source changes in a way that matters to the picture.
-set "ENGINE_REV=2  ambient light: the key the openings let in"
 :engine
+rem  In the label's own block: --build jumps straight here. A word, not a
+rem  sentence, so that the stamp reads back exactly.
+set "ENGINE_REV=ambient-key-2"
 set "STAMP=%ROOT%\engine\target\.engine-rev"
 set "HAVE_REV="
 if exist "%STAMP%" for /f "usebackq delims=" %%R in ("%STAMP%") do set "HAVE_REV=%%R"
