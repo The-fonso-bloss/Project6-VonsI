@@ -55,10 +55,10 @@ rem  the sun the openings let in) reach the shade, and bounds the air's haze
 rem  by 0.4x the light around (the brown veil at sunset). Too bright or too
 rem  dim, put one of these in data\launcher.ini and start again:
 rem    VICTORY_AMBIENT=1         all of the estimate (0.8 dimmer, 0 off)
-rem    VICTORY_AMBIENT_FILL=0.15 the key the shade gets (0.3 brighter)
+rem    VICTORY_AMBIENT_FILL=0.30 the key the shade gets (0.55 brighter)
 rem    VICTORY_AMBIENT_AIR=0.4   how thick the haze may be (0.8 hazier)
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
-if not defined VICTORY_AMBIENT_FILL set "VICTORY_AMBIENT_FILL=0.15"
+if not defined VICTORY_AMBIENT_FILL set "VICTORY_AMBIENT_FILL=0.30"
 if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=0.4"
 
 rem The engine is built for Visual Studio, so its binary lives under that

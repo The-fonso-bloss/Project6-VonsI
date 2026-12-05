@@ -207,6 +207,24 @@ sealed class Settings
     public bool MouseLook = true;
     public double Sensitivity = 1.0;
     public bool InvertY;
+    // How much light the stand-in for the title's indirect light puts back.
+    // The pack asks for all of the estimate and a share of the key (what the
+    // sky and the sun let in through the openings); this picks that share and
+    // writes it as VICTORY_AMBIENT / VICTORY_AMBIENT_FILL, which VonsI.cmd
+    // hands to the engine.
+    public int Light = 1;
+    public static readonly string[] LightLabels = new string[] { "Dim", "Normal", "Bright", "Max" };
+    public static readonly float[] LightAmbient = new float[] { 0.80f, 1.00f, 1.10f, 1.25f };
+    public static readonly float[] LightFill = new float[] { 0.05f, 0.30f, 0.55f, 0.85f };
+
+    // What a preset asks the engine for, in words the page can show.
+    public static string LightNumbers(int light)
+    {
+        light = Math.Max(0, Math.Min(LightLabels.Length - 1, light));
+        return LightAmbient[light].ToString("0.00", CultureInfo.InvariantCulture)
+            + " of the estimate and " + LightFill[light].ToString("0.00", CultureInfo.InvariantCulture)
+            + " of the light the openings let in.";
+    }
 
     public static string PathOf()
     {
@@ -251,6 +269,19 @@ sealed class Settings
                     if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out sens) && sens > 0.0) s.Sensitivity = sens;
                 }
                 else if (key == "VICTORY_MOUSE_INVERT_Y") s.InvertY = val == "1";
+                else if (key == "VICTORY_AMBIENT_FILL")
+                {
+                    // Whatever number is there, the page shows the nearest of
+                    // its four, so a hand-edited file still reads back.
+                    float fill;
+                    if (float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out fill) && fill >= 0f)
+                    {
+                        int nearest = 0;
+                        for (int i = 1; i < LightFill.Length; i++)
+                            if (Math.Abs(LightFill[i] - fill) < Math.Abs(LightFill[nearest] - fill)) nearest = i;
+                        s.Light = nearest;
+                    }
+                }
                 else if (key == "VICTORY_CONTROLS") s.Controls = val.ToLowerInvariant() == "pad" ? "pad" : "keyboard";
             }
         }
@@ -279,6 +310,11 @@ sealed class Settings
         text.AppendLine("VICTORY_MOUSE_INVERT_Y=" + (InvertY ? "1" : "0"));
         text.AppendLine("VICTORY_CONTROLS=" + (Controls == "pad" ? "pad" : "keyboard"));
         text.AppendLine("VICTORY_PROMPTS=" + (Controls == "pad" ? "gamepad" : "keys"));
+        // The room's light: the keys VonsI.cmd hands to the engine. Read next
+        // start, so a game already running keeps the light it began with.
+        int light = Math.Max(0, Math.Min(LightLabels.Length - 1, Light));
+        text.AppendLine("VICTORY_AMBIENT=" + LightAmbient[light].ToString("0.00", CultureInfo.InvariantCulture));
+        text.AppendLine("VICTORY_AMBIENT_FILL=" + LightFill[light].ToString("0.00", CultureInfo.InvariantCulture));
         int targets, textures;
         Budgets(CardGb, Level, out targets, out textures);
         text.AppendLine("VICTORY_CARD_PRESET_GB=" + CardGb);
@@ -772,7 +808,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.8";
+    internal const string AppVersion = "1.9";
     internal static string Root;
 
     [STAThread]
@@ -961,6 +997,8 @@ static class Program
         log.AppendLine(form.ClickOn("invert") + "   (and this one on)");
         form.ForcePaint();
         log.AppendLine(form.ClickOn("sens") + "   (the slider takes the click where it landed)");
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("light:3") + "   (the room light takes the click)");
         form.ForcePaint();
         log.AppendLine("settings now: " + form.SettingsState());
         try { if (backup != null) File.WriteAllText(ini, backup); }
@@ -1862,6 +1900,19 @@ sealed class MainForm : Form
         FillCard(g, "settingsGfx", gfx, 18, 0f);
         SectionTitle(g, gfx, "GRAPHICS");
         GhostButton(g, "autoFit", new Rectangle(gfx.Right - 226, gfx.Y + 10, 194, 28), "AUTO-SET FOR MY CARD");
+        // The room's light, in the card's head so no row moves: the engine's
+        // stand-in for the indirect light the title's rays would find here.
+        using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Muted))
+        {
+            StringFormat right = new StringFormat();
+            right.Alignment = StringAlignment.Far;
+            right.LineAlignment = StringAlignment.Center;
+            right.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString("ROOM LIGHT", f, b, new RectangleF(gfx.Right - 636, gfx.Y + 10, 80, 28), right);
+        }
+        Segments(g, new Rectangle(gfx.Right - 544, gfx.Y + 12, 300, 24), Settings.LightLabels,
+            Math.Max(0, Math.Min(3, settings.Light)), "light:");
         int row = gfx.Y + 50;
         int controlRight = gfx.Right - 252;
 
@@ -2633,7 +2684,8 @@ sealed class MainForm : Form
     {
         return "controls=" + settings.Controls + " level=" + settings.Level + " mode=" + settings.Mode
             + " look=" + settings.MouseLook + " invert=" + settings.InvertY
-            + " sens=" + settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture);
+            + " sens=" + settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture)
+            + " light=" + settings.Light + " (" + Settings.LightNumbers(settings.Light) + ")";
     }
 
     internal string ClickOn(string id)
@@ -2654,7 +2706,8 @@ sealed class MainForm : Form
     internal bool SettingsControlsVisible()
     {
         return hit.ContainsKey("preset:3") && hit.ContainsKey("mode:4")
-            && hit.ContainsKey("look") && hit.ContainsKey("invert") && hit.ContainsKey("sens");
+            && hit.ContainsKey("look") && hit.ContainsKey("invert") && hit.ContainsKey("sens")
+            && hit.ContainsKey("light:3");
     }
 
     internal string HitList()
@@ -2721,7 +2774,7 @@ sealed class MainForm : Form
     static bool Actionable(string id)
     {
         if (id.Length == 0) return false;
-        if (id.StartsWith("qs:") || id.StartsWith("mode:") || id.StartsWith("preset:")) return true;
+        if (id.StartsWith("qs:") || id.StartsWith("mode:") || id.StartsWith("preset:") || id.StartsWith("light:")) return true;
         return id == "quickHeader" || id == "allSettings"
             || id == "play" || id == "setup" || id == "about" || id == "back" || id == "playButton"
             || id == "rebuild" || id == "logs" || id == "changeFolder" || id == "changeFolder2"
@@ -2805,6 +2858,18 @@ sealed class MainForm : Form
                 else if (row == 2 && pick >= 0 && pick < Settings.Modes.Length) settings.Mode = Settings.Modes[pick];
                 else if (row == 3) settings.MouseLook = pick == 0;
                 else if (row == 4) settings.InvertY = pick == 0;
+            }
+            SaveAndRefresh();
+            return;
+        }
+        if (id.StartsWith("light:"))
+        {
+            int pick;
+            if (int.TryParse(id.Substring("light:".Length), out pick) && pick >= 0 && pick < Settings.LightLabels.Length)
+            {
+                settings.Light = pick;
+                statusNote = "Room light: " + Settings.LightLabels[pick] + ". Start the game again to see it.";
+                RunLog.Write("room light  -  " + Settings.LightLabels[pick] + ": " + Settings.LightNumbers(pick));
             }
             SaveAndRefresh();
             return;
