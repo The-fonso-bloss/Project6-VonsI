@@ -5,12 +5,18 @@
 // data\launcher.ini, which VonsI.cmd reads (it only fills in what is missing,
 // so the window and the command file can never fight each other).
 //
+// Everything is drawn by the program itself, and every hover, press and page
+// change is animated by one timer, so the window does not snap between states.
+//
 // Build: launcher-gui\build.cmd   (csc from the .NET Framework, no SDK needed)
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -27,7 +33,7 @@ sealed class Settings
 
     public static string PathOf()
     {
-        return Path.Combine(Program.Root, "data", "launcher.ini");
+        return Path.Combine(Program.Root, Path.Combine("data", "launcher.ini"));
     }
 
     public static Settings Load()
@@ -112,6 +118,7 @@ static class Program
         // console of its own to print to.
         if (args.Length > 1 && args[0] == "--selftest") return SelfTest(args[1]);
         if (args.Length > 1 && args[0] == "--shot") return Shot(args[1], args.Length > 2 ? args[2] : "play");
+        if (args.Length > 1 && args[0] == "--clicktest") return ClickTest(args[1]);
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -123,7 +130,7 @@ static class Program
     {
         try
         {
-            string saved = Path.Combine(Root, "data", "game-dir.txt");
+            string saved = Path.Combine(Root, Path.Combine("data", "game-dir.txt"));
             if (File.Exists(saved))
             {
                 string d = File.ReadAllText(saved).Trim().Trim('"');
@@ -179,20 +186,15 @@ static class Program
         s.MouseLook = false;
         s.Sensitivity = 1.35;
         s.InvertY = true;
-        string probe = Path.Combine(Path.GetTempPath(), "vonsi-launcher-selftest.ini");
-        Directory.CreateDirectory(Path.Combine(Root, "data"));
-        string real = Path.Combine(Root, Path.Combine("data", "launcher.ini"));
+        string real = Settings.PathOf();
         string backup = null;
         try
         {
-            if (File.Exists(real))
-            {
-                backup = File.ReadAllText(real);
-            }
+            Directory.CreateDirectory(Path.Combine(Root, "data"));
+            if (File.Exists(real)) backup = File.ReadAllText(real);
             s.Save();
-            probe = real;
-            log.AppendLine("--- " + probe + " ---");
-            log.Append(File.ReadAllText(probe));
+            log.AppendLine("--- " + real + " ---");
+            log.Append(File.ReadAllText(real));
             Settings back = Settings.Load();
             log.AppendLine("readback mode=" + back.Mode + " threegb=" + back.ThreeGb + " look=" + back.MouseLook
                 + " sens=" + back.Sensitivity.ToString("0.00", CultureInfo.InvariantCulture) + " invert=" + back.InvertY);
@@ -206,6 +208,35 @@ static class Program
         return 0;
     }
 
+    // Presses the painted buttons in process, so the hit rectangles are checked
+    // without a mouse: this is the only way to prove the Change buttons act.
+    static int ClickTest(string outPath)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        StringBuilder log = new StringBuilder();
+        MainForm form = new MainForm("play");
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new Point(-4000, -4000);
+        form.SettleForShot = true;
+        form.Show();
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("changeFolder") + "   (the dialog is not opened by this test)");
+        log.AppendLine(form.ClickOn("changeGfx"));
+        form.ForcePaint();
+        log.AppendLine("settings controls visible: " + form.SettingsControlsVisible());
+        log.AppendLine(form.ClickOn("back"));
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("setup"));
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("play"));
+        form.ForcePaint();
+        log.AppendLine("rects: " + form.HitList());
+        form.Close();
+        File.WriteAllText(outPath, log.ToString());
+        return 0;
+    }
+
     static int Shot(string path, string which)
     {
         Application.EnableVisualStyles();
@@ -213,34 +244,37 @@ static class Program
         MainForm form = new MainForm(which);
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-4000, -4000);
+        form.SettleForShot = true;
         form.Show();
         Application.DoEvents();
-        System.Threading.Thread.Sleep(400);
-        Application.DoEvents();        using (Bitmap bmp = new Bitmap(form.Width, form.Height))
+        System.Threading.Thread.Sleep(900);
+        Application.DoEvents();
+        using (Bitmap bmp = new Bitmap(form.Width, form.Height))
         {
             form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
-            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            bmp.Save(path, ImageFormat.Png);
         }
         form.Close();
-        File.WriteAllText(path + ".txt", "shot=" + path + " size=" + form.Width + "x" + form.Height);
         return 0;
     }
 }
 
 sealed class MainForm : Form
 {
-    // Palette: the same dark violet the pack uses on its screenshots, with the
-    // ticket gradient of the reference launchers as the accent.
-    static readonly Color Back = Color.FromArgb(11, 9, 15);
-    static readonly Color Card = Color.FromArgb(20, 16, 26);
-    static readonly Color CardEdge = Color.FromArgb(38, 30, 50);
-    static readonly Color Ink = Color.FromArgb(238, 236, 243);
-    static readonly Color Muted = Color.FromArgb(150, 143, 165);
-    static readonly Color Accent = Color.FromArgb(255, 61, 110);
-    static readonly Color Accent2 = Color.FromArgb(255, 176, 58);
-    static readonly Color Good = Color.FromArgb(91, 214, 141);
+    // Graphite and amber, so the window is not a copy of the violet one.
+    static readonly Color Back = Color.FromArgb(10, 14, 19);
+    static readonly Color BackTop = Color.FromArgb(24, 31, 40);
+    static readonly Color Card = Color.FromArgb(18, 24, 32);
+    static readonly Color CardHot = Color.FromArgb(25, 33, 44);
+    static readonly Color Edge = Color.FromArgb(36, 47, 61);
+    static readonly Color Ink = Color.FromArgb(236, 241, 247);
+    static readonly Color Muted = Color.FromArgb(140, 156, 174);
+    static readonly Color Accent = Color.FromArgb(255, 176, 58);
+    static readonly Color AccentDeep = Color.FromArgb(226, 106, 32);
+    static readonly Color Ice = Color.FromArgb(111, 211, 255);
+    static readonly Color Good = Color.FromArgb(85, 214, 154);
     static readonly Color Warn = Color.FromArgb(255, 176, 58);
-    static readonly Color Bad = Color.FromArgb(255, 94, 94);
+    static readonly Color Bad = Color.FromArgb(255, 110, 96);
 
     readonly ComboBox cmbMode = new ComboBox();
     readonly ComboBox cmbPreset = new ComboBox();
@@ -248,12 +282,20 @@ sealed class MainForm : Form
     readonly CheckBox chkInvert = new CheckBox();
     readonly TrackBar trkSens = new TrackBar();
 
+    readonly Timer anim = new Timer();
+    readonly Dictionary<string, float> hot = new Dictionary<string, float>();
+    readonly Dictionary<string, Rectangle> hit = new Dictionary<string, Rectangle>();
+
     Settings settings;
     internal string StartPage = "play";
     string page = "play";
+    string hoverId = "";
+    string pressId = "";
     string statusNote = "";
+    float pageIn = 1f;
+    float fade = 0f;
 
-    Rectangle rNavPlay, rNavSettings, rPlay, rChangeFolder, rChangeGfx, rRebuild, rLogs, rBack, rMin, rClose;
+    internal bool SettleForShot;
 
     public MainForm(string startPage = "play")
     {
@@ -272,7 +314,7 @@ sealed class MainForm : Form
         cmbMode.DropDownStyle = ComboBoxStyle.DropDownList;
         cmbMode.Items.AddRange(new object[] { "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160" });
         cmbMode.FlatStyle = FlatStyle.Flat;
-        cmbMode.BackColor = Color.FromArgb(28, 23, 36);
+        cmbMode.BackColor = Color.FromArgb(28, 36, 47);
         cmbMode.ForeColor = Ink;
         cmbMode.Visible = false;
         cmbMode.SelectedIndexChanged += delegate
@@ -286,7 +328,7 @@ sealed class MainForm : Form
         cmbPreset.DropDownStyle = ComboBoxStyle.DropDownList;
         cmbPreset.Items.AddRange(new object[] { "Standard", "3 GB card" });
         cmbPreset.FlatStyle = FlatStyle.Flat;
-        cmbPreset.BackColor = Color.FromArgb(28, 23, 36);
+        cmbPreset.BackColor = Color.FromArgb(28, 36, 47);
         cmbPreset.ForeColor = Ink;
         cmbPreset.Visible = false;
         cmbPreset.SelectedIndexChanged += delegate
@@ -298,8 +340,7 @@ sealed class MainForm : Form
 
         chkLook.Text = "Mouse look";
         chkLook.ForeColor = Ink;
-        chkLook.BackColor = Color.FromArgb(20, 16, 26);
-        chkInvert.BackColor = Color.FromArgb(20, 16, 26);
+        chkLook.BackColor = Card;
         chkLook.FlatStyle = FlatStyle.Flat;
         chkLook.Visible = false;
         chkLook.CheckedChanged += delegate { settings.MouseLook = chkLook.Checked; SaveAndRefresh(); };
@@ -307,7 +348,7 @@ sealed class MainForm : Form
 
         chkInvert.Text = "Invert mouse Y";
         chkInvert.ForeColor = Ink;
-        trkSens.BackColor = Color.FromArgb(20, 16, 26);
+        chkInvert.BackColor = Card;
         chkInvert.FlatStyle = FlatStyle.Flat;
         chkInvert.Visible = false;
         chkInvert.CheckedChanged += delegate { settings.InvertY = chkInvert.Checked; SaveAndRefresh(); };
@@ -316,6 +357,7 @@ sealed class MainForm : Form
         trkSens.Minimum = 4;
         trkSens.Maximum = 20;
         trkSens.TickStyle = TickStyle.None;
+        trkSens.BackColor = Card;
         trkSens.Visible = false;
         trkSens.ValueChanged += delegate
         {
@@ -324,15 +366,16 @@ sealed class MainForm : Form
         };
         Controls.Add(trkSens);
 
-        MouseDown += OnHeaderDrag;
-        MouseClick += OnClick;
-        KeyDown += delegate(object s, KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.Escape && page == "settings") SetPage("play");
-        };
-
         ApplyToControls();
         if (StartPage == "settings") SetPage("settings");
+
+        if (!SettleForShot)
+        {
+            Opacity = 0.0;
+            anim.Interval = 16;
+            anim.Tick += OnAnim;
+            anim.Start();
+        }
     }
 
     void ApplyToControls()
@@ -358,6 +401,7 @@ sealed class MainForm : Form
     void SetPage(string which)
     {
         page = which;
+        pageIn = 0f;
         bool s = which == "settings";
         cmbMode.Visible = s;
         cmbPreset.Visible = s;
@@ -368,55 +412,110 @@ sealed class MainForm : Form
         Invalidate();
     }
 
-    // ---- drawing -------------------------------------------------------
+    // ---- animation -----------------------------------------------------
+
+    void OnAnim(object sender, EventArgs e)
+    {
+        bool dirty = false;
+
+        if (fade < 1f)
+        {
+            fade = Math.Min(1f, fade + 0.09f);
+            Opacity = fade;
+            dirty = true;
+        }
+        if (pageIn < 1f)
+        {
+            pageIn = Math.Min(1f, pageIn + 0.14f);
+            dirty = true;
+        }
+
+        List<string> ids = new List<string>(hit.Keys);
+        if (hoverId.Length > 0 && !ids.Contains(hoverId)) ids.Add(hoverId);
+        foreach (string id in ids)
+        {
+            float current;
+            hot.TryGetValue(id, out current);
+            float target = id == hoverId ? 1f : 0f;
+            if (Math.Abs(current - target) < 0.01f)
+            {
+                if (current != target)
+                {
+                    hot[id] = target;
+                    dirty = true;
+                }
+                continue;
+            }
+            hot[id] = current + (target - current) * 0.22f;
+            dirty = true;
+        }
+
+        if (dirty) Invalidate();
+    }
+
+    float Hot(string id)
+    {
+        float v;
+        return hot.TryGetValue(id, out v) ? v : 0f;
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        anim.Stop();
+        anim.Dispose();
+        base.OnFormClosed(e);
+    }
+
+    // ---- painting ------------------------------------------------------
 
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-        using (SolidBrush b = new SolidBrush(Back)) g.FillRectangle(b, ClientRectangle);
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        hit.Clear();
 
-        // soft glow behind the header, so the flat dark has some depth
-        using (LinearGradientBrush glow = new LinearGradientBrush(new Rectangle(0, 0, 1000, 240),
-            Color.FromArgb(38, 255, 61, 110), Color.FromArgb(0, 11, 9, 15), 90f))
-        {
-            g.FillRectangle(glow, new Rectangle(0, 0, 1000, 240));
-        }
+        using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, BackTop, Back, 90f))
+            g.FillRectangle(b, ClientRectangle);
 
         DrawHeader(g);
         DrawRail(g);
+
+        // the page slides in a few pixels while it fades, instead of snapping
+        float offset = (1f - pageIn) * (1f - pageIn) * 16f;
+        GraphicsState state = g.Save();
+        g.TranslateTransform(0, offset);
         if (page == "play") DrawPlay(g); else DrawSettings(g);
+        g.Restore(state);
+
         DrawFooter(g);
     }
 
     void DrawHeader(Graphics g)
     {
-        using (Font f = new Font("Segoe UI", 11f, FontStyle.Bold))
+        using (Font f = new Font("Segoe UI Semibold", 11f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString("VONSI", f, b, 24, 18);
+            g.DrawString("VONSI", f, b, 24, 17);
         }
         using (Font f = new Font("Segoe UI", 7.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("1.0", f, b, 88, 24);
-            g.DrawString("Project 6 on a PC", f, b, 112, 24);
+            g.DrawString("1.0", f, b, 90, 23);
+            g.DrawString("Project 6 on a PC", f, b, 114, 23);
         }
-        rMin = new Rectangle(934, 16, 26, 26);
-        rClose = new Rectangle(966, 16, 26, 26);
-        DrawGlyphButton(g, rMin, "–", false);
-        DrawGlyphButton(g, rClose, "×", false);
+        Nav(g, "min", "–", new Rectangle(934, 15, 26, 26), false);
+        Nav(g, "close", "×", new Rectangle(966, 15, 26, 26), false);
     }
 
     void DrawRail(Graphics g)
     {
         Rectangle rail = new Rectangle(20, 76, 72, 452);
-        FillCard(g, rail, 18);
-        rNavPlay = new Rectangle(28, 92, 56, 62);
-        rNavSettings = new Rectangle(28, 162, 56, 62);
-        DrawNav(g, rNavPlay, "Play", page == "play");
-        DrawNav(g, rNavSettings, "Setup", page == "settings");
+        FillCard(g, "rail", rail, 18, 0f);
+        NavItem(g, "play", "Play", new Rectangle(28, 92, 56, 62), page == "play", true);
+        NavItem(g, "setup", "Setup", new Rectangle(28, 162, 56, 62), page == "settings", false);
         using (Font f = new Font("Segoe UI", 7f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
@@ -426,19 +525,24 @@ sealed class MainForm : Form
         }
     }
 
-    void DrawNav(Graphics g, Rectangle r, string label, bool active)
+    void NavItem(Graphics g, string id, string label, Rectangle r, bool active, bool playGlyph)
     {
+        hit[id] = r;
+        float h = Hot(id);
+        int alpha = active ? 56 : (int)(h * 26);
         using (GraphicsPath p = Round(r, 14))
         {
-            using (SolidBrush b = new SolidBrush(active ? Color.FromArgb(48, 30, 44) : Color.FromArgb(0, 0, 0)))
-                g.FillPath(b, p);
+            if (alpha > 0)
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(alpha, 255, 176, 58))) g.FillPath(b, p);
             if (active)
-                using (Pen pen = new Pen(Color.FromArgb(255, 61, 110, 70), 1f)) g.DrawPath(pen, p);
+                using (Pen pen = new Pen(Color.FromArgb(120, Accent), 1f)) g.DrawPath(pen, p);
         }
+        Color glyphColour = active ? Accent : (h > 0.5f ? Ink : Muted);
         Rectangle glyph = new Rectangle(r.X + 16, r.Y + 10, 24, 24);
-        using (Pen pen = new Pen(active ? Accent : Muted, 1.6f))
+        using (Pen pen = new Pen(glyphColour, 1.7f))
         {
-            if (label == "Play")
+            pen.LineJoin = LineJoin.Round;
+            if (playGlyph)
             {
                 Point[] tri = new Point[] { new Point(glyph.X + 8, glyph.Y + 5), new Point(glyph.X + 19, glyph.Y + 12), new Point(glyph.X + 8, glyph.Y + 19) };
                 g.DrawPolygon(pen, tri);
@@ -452,7 +556,7 @@ sealed class MainForm : Form
             }
         }
         using (Font f = new Font("Segoe UI", 7.5f, active ? FontStyle.Bold : FontStyle.Regular))
-        using (SolidBrush b = new SolidBrush(active ? Ink : Muted))
+        using (SolidBrush b = new SolidBrush(active ? Ink : (h > 0.5f ? Ink : Muted)))
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
@@ -466,17 +570,17 @@ sealed class MainForm : Form
         string engine = Program.EngineExe();
         bool ready = game.Length > 0 && engine.Length > 0;
 
-        // hero
         Rectangle hero = new Rectangle(108, 76, 868, 268);
-        FillCard(g, hero, 18);
+        FillCard(g, "hero", hero, 18, 0f);
+
         Rectangle tile = new Rectangle(136, 104, 148, 212);
-        using (GraphicsPath p = Round(tile, 14))
+        using (GraphicsPath p = Round(tile, 16))
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(22, 17, 30))) g.FillPath(b, p);
-            using (Pen pen = new Pen(Color.FromArgb(120, 255, 61, 110), 1.4f)) g.DrawPath(pen, p);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(13, 18, 24))) g.FillPath(b, p);
+            using (Pen pen = new Pen(Color.FromArgb(90, Accent), 1.2f)) g.DrawPath(pen, p);
         }
-        DrawLogo(g, new Rectangle(tile.X + 19, tile.Y + 44, 110, 110));
-        using (Font f = new Font("Segoe UI", 9f, FontStyle.Bold))
+        DrawMonogram(g, new Rectangle(tile.X + 14, tile.Y + 40, 120, 120));
+        using (Font f = new Font("Segoe UI Semibold", 9f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
             StringFormat c = new StringFormat();
@@ -492,14 +596,14 @@ sealed class MainForm : Form
         }
 
         using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Accent2))
+        using (SolidBrush b = new SolidBrush(Accent))
         {
             g.DrawString("W E L C O M E   T O   V O N S I", f, b, 316, 118);
         }
-        using (Font f = new Font("Segoe UI", 26f, FontStyle.Bold))
+        using (Font f = new Font("Segoe UI Semibold", 25f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString(ready ? "READY TO PLAY" : "ONE STEP LEFT", f, b, 312, 142);
+            g.DrawString(ready ? "READY TO PLAY" : "ONE STEP LEFT", f, b, 312, 140);
         }
         using (Font f = new Font("Segoe UI", 9f))
         using (SolidBrush b = new SolidBrush(Muted))
@@ -508,64 +612,64 @@ sealed class MainForm : Form
                 ? "Engine built · game folder set · " + settings.Summary()
                 : (game.Length == 0 ? "Pick your game folder to start. It must hold game_scarlett_master.exe."
                                     : "The engine is not built yet. Start once and it builds itself.");
-            g.DrawString(line, f, b, new RectangleF(316, 196, 520, 40));
+            g.DrawString(line, f, b, new RectangleF(316, 194, 520, 44));
+        }
+        if (statusNote.Length > 0)
+        {
+            using (Font f = new Font("Segoe UI", 8f))
+            using (SolidBrush b = new SolidBrush(Ice))
+            {
+                g.DrawString(statusNote, f, b, new RectangleF(316, 232, 520, 20));
+            }
         }
 
-        // the three cards of the reference layout: what is set, what it will
-        // run at, and what still needs doing
         Rectangle c1 = new Rectangle(108, 360, 282, 118);
         Rectangle c2 = new Rectangle(400, 360, 282, 118);
         Rectangle c3 = new Rectangle(692, 360, 284, 118);
-        FillCard(g, c1, 14);
-        FillCard(g, c2, 14);
-        FillCard(g, c3, 14);
+        FillCard(g, "cardGame", c1, 14, Hot("cardGame"));
+        FillCard(g, "cardGfx", c2, 14, Hot("cardGfx"));
+        FillCard(g, "cardStatus", c3, 14, Hot("cardStatus"));
 
         CardTitle(g, c1, "Game folder");
         CardValue(g, c1, game.Length > 0 ? "Verified" : "Not set yet", game.Length > 0 ? Good : Warn);
         CardNote(g, c1, game.Length > 0 ? ShortPath(game) : "VonsI.cmd asks on the first run too.");
-        rChangeFolder = CardAction(g, c1, "Change");
+        Action(g, "changeFolder", c1, "Change");
 
         CardTitle(g, c2, "Graphics");
         CardValue(g, c2, settings.Mode, Ink);
         CardNote(g, c2, settings.ThreeGb ? "3 GB card preset" : "Standard preset");
-        rChangeGfx = CardAction(g, c2, "Change");
+        Action(g, "changeGfx", c2, "Change");
 
         CardTitle(g, c3, "Status");
         CardValue(g, c3, engine.Length > 0 ? "Engine built" : "Builds on first start", engine.Length > 0 ? Good : Warn);
-        CardNote(g, c3, statusNote.Length > 0 ? statusNote : (Program.CrashLog().Length > 0 ? "A crash log is saved in logs\\" : "Rust and the build tools install themselves."));
-        rRebuild = CardAction(g, c3, "Rebuild");
-        rLogs = new Rectangle(c3.X + 20, c3.Y + c3.Height - 30, 46, 20);
-        using (Font f = new Font("Segoe UI", 8f))
-        using (SolidBrush b = new SolidBrush(Muted))
-        {
-            g.DrawString("Logs", f, b, rLogs.X, rLogs.Y + 1);
-        }
+        CardNote(g, c3, Program.CrashLog().Length > 0 ? "A crash log is saved in logs\\" : "Rust and the build tools install themselves.");
+        Action(g, "rebuild", c3, "Rebuild");
+        SmallLink(g, "logs", "Logs", new Rectangle(c3.X + 20, c3.Y + c3.Height - 30, 44, 20));
 
-        // bottom bar: the whole answer in one line, and the button
         Rectangle bar = new Rectangle(108, 500, 868, 68);
-        FillCard(g, bar, 16);
+        FillCard(g, "bar", bar, 16, 0f);
         using (Font f = new Font("Segoe UI", 9.5f))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString(settings.Mode + "  ·  " + (settings.ThreeGb ? "3 GB profile" : "standard profile"), f, b, bar.X + 20, bar.Y + 14);
+            g.DrawString(settings.Mode + "  ·  " + (settings.ThreeGb ? "3 GB profile" : "standard profile"), f, b, bar.X + 20, bar.Y + 13);
         }
         using (Font f = new Font("Segoe UI", 8f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
             g.DrawString("Settings save themselves to data\\launcher.ini", f, b, bar.X + 20, bar.Y + 38);
         }
-        rPlay = new Rectangle(bar.Right - 208, bar.Y + 12, 188, 44);
-        DrawPlayButton(g, rPlay, ready ? "PLAY" : "START");
+        PrimaryButton(g, "playButton", new Rectangle(bar.Right - 210, bar.Y + 12, 190, 44),
+            ready ? "PLAY" : "START");
     }
 
     void DrawSettings(Graphics g)
     {
         Rectangle gfx = new Rectangle(108, 76, 868, 288);
-        FillCard(g, gfx, 18);
+        FillCard(g, "settingsGfx", gfx, 18, 0f);
         SectionTitle(g, gfx, "GRAPHICS");
 
-        Place(cmbMode, gfx.X + 32, gfx.Y + 76, 200, 26);
-        Place(cmbPreset, gfx.X + 268, gfx.Y + 76, 200, 26);
+        Place(cmbMode, gfx.X + 32, gfx.Y + 78, 200, 26);
+        Place(cmbPreset, gfx.X + 268, gfx.Y + 78, 200, 26);
         chkLook.Location = new Point(gfx.X + 32, gfx.Y + 124);
         chkLook.Size = new Size(160, 24);
         chkInvert.Location = new Point(gfx.X + 268, gfx.Y + 124);
@@ -576,44 +680,43 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 8f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("Resolution", f, b, gfx.X + 32, gfx.Y + 56);
-            g.DrawString("Card preset", f, b, gfx.X + 268, gfx.Y + 56);
-            g.DrawString("Mouse sensitivity", f, b, gfx.X + 340, gfx.Y + 178);
+            g.DrawString("Resolution", f, b, gfx.X + 32, gfx.Y + 58);
+            g.DrawString("Card preset", f, b, gfx.X + 268, gfx.Y + 58);
+            g.DrawString("Mouse sensitivity", f, b, gfx.X + 342, gfx.Y + 176);
         }
-        using (Font f = new Font("Segoe UI", 10f, FontStyle.Bold))
+        using (Font f = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString(settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture) + "×", f, b, gfx.X + 452, gfx.Y + 174);
+            g.DrawString(settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture) + "×", f, b, gfx.X + 458, gfx.Y + 172);
         }
         using (Font f = new Font("Segoe UI", 8f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("The resolution is the reported mode and the window; the title draws its own scene size.", f, b, new RectangleF(gfx.X + 32, gfx.Y + 216, 800, 40));
-            g.DrawString("The 3 GB preset keeps 1 GB for render targets instead of 3 GB and caps textures at 800 MB.", f, b, new RectangleF(gfx.X + 32, gfx.Y + 236, 800, 40));
+            g.DrawString("The resolution is the reported mode and the window; the title draws its own scene size.", f, b, new RectangleF(gfx.X + 32, gfx.Y + 218, 800, 20));
+            g.DrawString("The 3 GB preset keeps 1 GB for render targets instead of 3 GB and caps textures at 800 MB.", f, b, new RectangleF(gfx.X + 32, gfx.Y + 240, 800, 20));
         }
 
         Rectangle game = new Rectangle(108, 376, 868, 132);
-        FillCard(g, game, 18);
+        FillCard(g, "cardFolder", game, 18, Hot("cardFolder"));
+        hit["changeFolder2"] = game;
         SectionTitle(g, game, "GAME FOLDER");
         string dir = Program.GameDir();
         using (Font f = new Font("Segoe UI", 9.5f))
         using (SolidBrush b = new SolidBrush(dir.Length > 0 ? Ink : Warn))
         {
-            g.DrawString(dir.Length > 0 ? dir : "Not set: the first start asks for it.", f, b, new RectangleF(game.X + 32, game.Y + 56, 700, 40));
+            g.DrawString(dir.Length > 0 ? dir : "Not set: the first start asks for it.", f, b, new RectangleF(game.X + 32, game.Y + 56, 640, 40));
         }
         using (Font f = new Font("Segoe UI", 8f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("Point this at your own copy: the folder that contains game_scarlett_master.exe.", f, b, new RectangleF(game.X + 32, game.Y + 88, 700, 30));
+            g.DrawString("Point this at your own copy: the folder that contains game_scarlett_master.exe.", f, b, new RectangleF(game.X + 32, game.Y + 88, 640, 30));
         }
-        rChangeFolder = new Rectangle(game.Right - 156, game.Y + 46, 124, 34);
-        DrawGhostButton(g, rChangeFolder, "Change");
+        GhostButton(g, "changeFolder3", new Rectangle(game.Right - 158, game.Y + 46, 126, 36), "Change");
 
-        rBack = new Rectangle(108, 524, 140, 40);
-        DrawGhostButton(g, rBack, "Done");
+        GhostButton(g, "back", new Rectangle(108, 524, 150, 40), "Back to Play");
     }
 
-    // ---- small drawing helpers ----------------------------------------
+    // ---- small drawing helpers ------------------------------------------
 
     void Place(Control c, int x, int y, int w, int h)
     {
@@ -621,12 +724,14 @@ sealed class MainForm : Form
         c.Size = new Size(w, h);
     }
 
-    void FillCard(Graphics g, Rectangle r, int radius)
+    void FillCard(Graphics g, string id, Rectangle r, int radius, float h)
     {
+        hit[id] = r;
+        Color fill = Lerp(Card, CardHot, h);
         using (GraphicsPath p = Round(r, radius))
         {
-            using (SolidBrush b = new SolidBrush(Card)) g.FillPath(b, p);
-            using (Pen pen = new Pen(CardEdge, 1f)) g.DrawPath(pen, p);
+            using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
+            using (Pen pen = new Pen(Lerp(Edge, Color.FromArgb(120, Accent), h), 1f)) g.DrawPath(pen, p);
         }
     }
 
@@ -650,7 +755,7 @@ sealed class MainForm : Form
 
     void CardValue(Graphics g, Rectangle card, string text, Color colour)
     {
-        using (Font f = new Font("Segoe UI", 13f, FontStyle.Bold))
+        using (Font f = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(colour))
         {
             g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 40, card.Width - 40, 26));
@@ -662,35 +767,66 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 7.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            StringFormat wrap = new StringFormat();
-            wrap.Trimming = StringTrimming.EllipsisCharacter;
-            wrap.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 74, card.Width - 70, 22), wrap);
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 70, card.Width - 40, 16), nowrap);
         }
     }
 
-    Rectangle CardAction(Graphics g, Rectangle card, string text)
+    void Action(Graphics g, string id, Rectangle card, string text)
     {
-        Rectangle r = new Rectangle(card.Right - 74, card.Y + card.Height - 30, 54, 20);
+        Rectangle r = new Rectangle(card.Right - 92, card.Y + card.Height - 32, 74, 24);
+        hit[id] = r;
+        float h = Hot(id);
+        using (GraphicsPath p = Round(r, 9))
+        {
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(h > 0f ? (int)(28 + 60 * h) : 22, 255, 176, 58))) g.FillPath(b, p);
+            using (Pen pen = new Pen(Color.FromArgb(70 + (int)(120 * h), Accent), 1f)) g.DrawPath(pen, p);
+        }
+        using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Ink))
+        {
+            StringFormat c = new StringFormat();
+            c.Alignment = StringAlignment.Center;
+            c.LineAlignment = StringAlignment.Center;
+            g.DrawString(text, f, b, r, c);
+        }
+    }
+
+    void SmallLink(Graphics g, string id, string text, Rectangle r)
+    {
+        hit[id] = r;
+        float h = Hot(id);
         using (Font f = new Font("Segoe UI", 8f))
-        using (SolidBrush b = new SolidBrush(Accent))
+        using (SolidBrush b = new SolidBrush(Lerp(Muted, Ink, h)))
         {
-            StringFormat right = new StringFormat();
-            right.Alignment = StringAlignment.Far;
-            g.DrawString(text, f, b, new RectangleF(r.X, r.Y, r.Width, r.Height), right);
+            g.DrawString(text, f, b, r.X, r.Y + 2);
         }
-        return r;
+        using (Pen pen = new Pen(Lerp(Color.FromArgb(60, Muted), Ink, h), 1f))
+        {
+            g.DrawLine(pen, r.X, r.Bottom, r.X + r.Width - 12, r.Bottom);
+        }
     }
 
-    void DrawPlayButton(Graphics g, Rectangle r, string text)
+    void PrimaryButton(Graphics g, string id, Rectangle r, string text)
     {
-        using (GraphicsPath p = Round(r, 12))
+        hit[id] = r;
+        float h = Hot(id);
+        Rectangle glowRect = Rectangle.Inflate(r, 3, 3);
+        using (GraphicsPath p = Round(glowRect, 14))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 40 * h), 255, 176, 58)))
         {
-            using (LinearGradientBrush b = new LinearGradientBrush(r, Color.FromArgb(255, 61, 110), Color.FromArgb(255, 130, 70), 20f))
-                g.FillPath(b, p);
+            g.FillPath(b, p);
         }
-        using (Font f = new Font("Segoe UI", 11f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb(24, 8, 14)))
+        using (GraphicsPath p = Round(r, 12))
+        using (LinearGradientBrush b = new LinearGradientBrush(r,
+            Lerp(Accent, Color.White, h * 0.18f), Lerp(AccentDeep, Accent, h * 0.5f), 20f))
+        {
+            g.FillPath(b, p);
+        }
+        using (Font f = new Font("Segoe UI Semibold", 11f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 16, 6)))
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
@@ -699,12 +835,14 @@ sealed class MainForm : Form
         }
     }
 
-    void DrawGhostButton(Graphics g, Rectangle r, string text)
+    void GhostButton(Graphics g, string id, Rectangle r, string text)
     {
+        hit[id] = r;
+        float h = Hot(id);
         using (GraphicsPath p = Round(r, 10))
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 24, 38))) g.FillPath(b, p);
-            using (Pen pen = new Pen(CardEdge, 1f)) g.DrawPath(pen, p);
+            using (SolidBrush b = new SolidBrush(Lerp(Color.FromArgb(24, 32, 42), Color.FromArgb(38, 50, 64), h))) g.FillPath(b, p);
+            using (Pen pen = new Pen(Lerp(Edge, Accent, h), 1f)) g.DrawPath(pen, p);
         }
         using (Font f = new Font("Segoe UI", 9f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
@@ -716,44 +854,62 @@ sealed class MainForm : Form
         }
     }
 
-    void DrawGlyphButton(Graphics g, Rectangle r, string glyph, bool accent)
+    void Nav(Graphics g, string id, string glyph, Rectangle r, bool accent)
     {
+        hit[id] = r;
+        float h = Hot(id);
+        Color c = accent ? Accent : Lerp(Muted, Ink, h);
         using (Font f = new Font("Segoe UI", 11f))
-        using (SolidBrush b = new SolidBrush(accent ? Accent : Muted))
+        using (SolidBrush b = new SolidBrush(c))
         {
-            StringFormat c = new StringFormat();
-            c.Alignment = StringAlignment.Center;
-            c.LineAlignment = StringAlignment.Center;
-            g.DrawString(glyph, f, b, r, c);
+            StringFormat sf = new StringFormat();
+            sf.Alignment = StringAlignment.Center;
+            sf.LineAlignment = StringAlignment.Center;
+            g.DrawString(glyph, f, b, r, sf);
         }
     }
 
-    void DrawLogo(Graphics g, Rectangle r)
+    // The monogram is measured, then drawn at the size that fits the tile, so
+    // it never gets clipped and its edges stay smooth (the icon file is 32px
+    // and turns to mush when it is stretched).
+    void DrawMonogram(Graphics g, Rectangle r)
     {
-        try
+        const int Size = 512; // drawn big, then scaled down: clean edges
+        using (Bitmap art = new Bitmap(Size, Size, PixelFormat.Format32bppArgb))
         {
-            using (Icon icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+            using (Graphics ga = Graphics.FromImage(art))
             {
-                if (icon != null)
+                ga.SmoothingMode = SmoothingMode.AntiAlias;
+                ga.TextRenderingHint = TextRenderingHint.AntiAlias;
+                ga.Clear(Color.Transparent);
+
+                using (StringFormat sf = (StringFormat)StringFormat.GenericTypographic.Clone())
+                using (Font probe = new Font("Segoe UI Semibold", 100f, FontStyle.Bold, GraphicsUnit.Point))
                 {
-                    using (Bitmap big = new Bitmap(icon.Width, icon.Height))
+                    SizeF measured = ga.MeasureString("VI", probe, PointF.Empty, sf);
+                    if (measured.Width <= 0f || measured.Height <= 0f) return;
+
+                    float scale = Math.Min(Size * 0.78f / measured.Width, Size * 0.62f / measured.Height);
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    RectangleF box = new RectangleF(0, 0, Size, Size);
+
+                    using (Font fitted = new Font("Segoe UI Semibold", 100f * scale, FontStyle.Bold, GraphicsUnit.Point))
                     {
-                        using (Graphics gi = Graphics.FromImage(big)) gi.DrawIcon(icon, 0, 0);
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(big, r);
-                        return;
+                        using (SolidBrush shadow = new SolidBrush(Color.FromArgb(120, 0, 0, 0)))
+                        {
+                            RectangleF shifted = new RectangleF(0, Size * 0.025f, Size, Size);
+                            ga.DrawString("VI", fitted, shadow, shifted, sf);
+                        }
+                        using (LinearGradientBrush fill = new LinearGradientBrush(box,
+                            Color.FromArgb(255, 118, 66), Color.FromArgb(255, 200, 84), 55f))
+                        {
+                            ga.DrawString("VI", fitted, fill, box, sf);
+                        }
                     }
                 }
             }
-        }
-        catch { }
-        using (Font f = new Font("Segoe UI", 30f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb(24, 8, 14)))
-        {
-            StringFormat c = new StringFormat();
-            c.Alignment = StringAlignment.Center;
-            c.LineAlignment = StringAlignment.Center;
-            g.DrawString("V", f, b, r, c);
+            g.DrawImage(art, r);
         }
     }
 
@@ -779,6 +935,17 @@ sealed class MainForm : Form
         return p;
     }
 
+    static Color Lerp(Color a, Color b, float t)
+    {
+        if (t <= 0f) return a;
+        if (t >= 1f) return b;
+        return Color.FromArgb(
+            (int)(a.A + (b.A - a.A) * t),
+            (int)(a.R + (b.R - a.R) * t),
+            (int)(a.G + (b.G - a.G) * t),
+            (int)(a.B + (b.B - a.B) * t));
+    }
+
     static string ShortPath(string path)
     {
         if (path.Length <= 34) return path;
@@ -787,35 +954,130 @@ sealed class MainForm : Form
 
     // ---- interaction ---------------------------------------------------
 
+    internal void ForcePaint()
+    {
+        using (Bitmap b = new Bitmap(Width, Height)) DrawToBitmap(b, new Rectangle(0, 0, Width, Height));
+    }
+
+    internal string ClickOn(string id)
+    {
+        Rectangle r;
+        if (!hit.TryGetValue(id, out r)) return id + ": no rectangle (not drawn on this page)";
+        if (id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3")
+            return id + ": rectangle " + r + " (the folder dialog is skipped in this test)";
+        Point p = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+        string before = page;
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0));
+        string captured = pressId;
+        string under = HitAt(p);
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0));
+        return id + ": clicked " + p + ", pressed=\"" + captured + "\", under=\"" + under + "\", page " + before + " -> " + page;
+    }
+
+    internal bool SettingsControlsVisible()
+    {
+        return cmbMode.Visible && cmbPreset.Visible && trkSens.Visible;
+    }
+
+    internal string HitList()
+    {
+        StringBuilder text = new StringBuilder();
+        foreach (KeyValuePair<string, Rectangle> pair in hit)
+        {
+            if (text.Length > 0) text.Append(", ");
+            text.Append(pair.Key);
+        }
+        return text.ToString();
+    }
+
     [DllImport("user32.dll")]
     static extern bool ReleaseCapture();
 
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
-    void OnHeaderDrag(object sender, MouseEventArgs e)
+    // The smallest rectangle under the pointer wins. Without this a card is
+    // found before the button drawn on top of it, and the button does nothing.
+    string HitAt(Point p)
     {
-        if (e.Button != MouseButtons.Left || e.Y > 56 || rMin.Contains(e.Location) || rClose.Contains(e.Location)) return;
-        ReleaseCapture();
-        SendMessage(Handle, 0xA1, 0x2, 0);
+        string best = "";
+        int bestArea = int.MaxValue;
+        foreach (KeyValuePair<string, Rectangle> pair in hit)
+        {
+            if (!pair.Value.Contains(p)) continue;
+            int area = pair.Value.Width * pair.Value.Height;
+            if (area < bestArea)
+            {
+                bestArea = area;
+                best = pair.Key;
+            }
+        }
+        return best;
     }
 
-    void OnClick(object sender, MouseEventArgs e)
+    static bool Actionable(string id)
     {
-        if (rClose.Contains(e.Location)) { Close(); return; }
-        if (rMin.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
-        if (rNavPlay.Contains(e.Location)) { SetPage("play"); return; }
-        if (rNavSettings.Contains(e.Location)) { SetPage("settings"); return; }
-        if (rChangeFolder.Contains(e.Location)) { PickFolder(); return; }
-        if (rChangeGfx.Contains(e.Location)) { SetPage("settings"); return; }
-        if (rRebuild.Contains(e.Location)) { Rebuild(); return; }
-        if (rLogs.Contains(e.Location)) { OpenLogs(); return; }
-        if (rBack.Contains(e.Location)) { SetPage("play"); return; }
-        if (rPlay.Contains(e.Location)) { Launch(); return; }
+        return id == "play" || id == "setup" || id == "back" || id == "playButton" || id == "rebuild"
+            || id == "logs" || id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3"
+            || id == "changeGfx" || id == "min" || id == "close";
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (SettleForShot) return;
+        string id = HitAt(e.Location);
+        if (id != hoverId)
+        {
+            hoverId = id;
+            Cursor = Actionable(id) ? Cursors.Hand : Cursors.Default;
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        hoverId = "";
+        Cursor = Cursors.Default;
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && e.Y <= 56 && HitAt(e.Location).Length == 0)
+        {
+            ReleaseCapture();
+            SendMessage(Handle, 0xA1, 0x2, 0);
+            return;
+        }
+        pressId = HitAt(e.Location);
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        string id = pressId;
+        pressId = "";
+        if (e.Button == MouseButtons.Left && id.Length > 0 && id == HitAt(e.Location) && Actionable(id)) Act(id);
+        base.OnMouseUp(e);
+    }
+
+    void Act(string id)
+    {
+        if (id == "close") { Close(); return; }
+        if (id == "min") { WindowState = FormWindowState.Minimized; return; }
+        if (id == "play") { if (page != "play") SetPage("play"); return; }
+        if (id == "setup") { if (page != "settings") SetPage("settings"); return; }
+        if (id == "back") { SetPage("play"); return; }
+        if (id == "playButton") { Launch(); return; }
+        if (id == "rebuild") { Rebuild(); return; }
+        if (id == "logs") { OpenLogs(); return; }
+        if (id == "changeGfx" || id == "changeGfx2") { SetPage("settings"); return; }
+        if (id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3") { PickFolder(); return; }
     }
 
     void PickFolder()
     {
+        statusNote = "";
         using (FolderBrowserDialog dialog = new FolderBrowserDialog())
         {
             dialog.Description = "Pick the folder that contains game_scarlett_master.exe";
@@ -834,7 +1096,7 @@ sealed class MainForm : Form
             string data = Path.Combine(Program.Root, "data");
             Directory.CreateDirectory(data);
             File.WriteAllText(Path.Combine(data, "game-dir.txt"), dir + Environment.NewLine);
-            statusNote = "Game folder saved.";
+            statusNote = "Game folder saved: " + dir;
             Invalidate();
         }
     }
@@ -842,13 +1104,13 @@ sealed class MainForm : Form
     void Launch()
     {
         SaveAndRefresh();
-        Start(VonsI(""), "");
+        Start(VonsI(""));
     }
 
     void Rebuild()
     {
         SaveAndRefresh();
-        Start(VonsI("--build"), "Rebuilding the engine");
+        Start(VonsI("--build"));
     }
 
     void OpenLogs()
@@ -864,12 +1126,11 @@ sealed class MainForm : Form
         return "\"" + Path.Combine(Program.Root, "VonsI.cmd") + "\"" + args;
     }
 
-    static void Start(string command, string title)
+    static void Start(string command)
     {
         ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"\"" + command + "\"\"");
         psi.WorkingDirectory = Program.Root;
         psi.UseShellExecute = true;
-        psi.WindowStyle = title.Length > 0 ? ProcessWindowStyle.Normal : ProcessWindowStyle.Normal;
         try { Process.Start(psi); }
         catch (Exception ex) { MessageBox.Show("Could not start: " + ex.Message, "VonsI"); }
     }
