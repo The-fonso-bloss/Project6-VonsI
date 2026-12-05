@@ -772,7 +772,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.4";
+    internal const string AppVersion = "1.5";
     internal static string Root;
 
     [STAThread]
@@ -2858,7 +2858,7 @@ sealed class MainForm : Form
     {
         SaveAndRefresh();
         RunLog.Write("play pressed  -  " + settings.Summary() + "  -  " + settings.Controls);
-        Start(VonsI(""));
+        Start("");
     }
 
     void RunShaders()
@@ -3051,7 +3051,7 @@ sealed class MainForm : Form
     {
         SaveAndRefresh();
         RunLog.Write("rebuild pressed");
-        Start(VonsI("--build"));
+        Start("--build");
     }
 
     // Opens the file itself, selected in Explorer, so its place on the device
@@ -3068,14 +3068,14 @@ sealed class MainForm : Form
         catch (Exception ex) { statusNote = "Could not open the log: " + ex.Message; Invalidate(); }
     }
 
-    static string VonsI(string args)
+    // The script is handed to Windows directly. Going through cmd.exe with the
+    // path quoted twice made %0 come out as "C:\...\VonsI.cmd" with the quotes
+    // still on it, so %~dp0 inside the script was garbage and it could not even
+    // cd into its own folder.
+    static void Start(string args)
     {
-        return "\"" + Path.Combine(Program.Root, "VonsI.cmd") + "\"" + args;
-    }
-
-    static void Start(string command)
-    {
-        ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"\"" + command + "\"\"");
+        string script = Path.Combine(Program.Root, "VonsI.cmd");
+        ProcessStartInfo psi = new ProcessStartInfo(script, args);
         psi.WorkingDirectory = Program.Root;
         psi.UseShellExecute = true;
         try { Process.Start(psi); }
