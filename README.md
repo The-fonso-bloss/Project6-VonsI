@@ -84,12 +84,21 @@ downloaded.
 ## How to play
 
 1. Download this repository (**Code → Download ZIP**) and extract it.
-2. Double-click **`VonsI.cmd`** in the top folder.
+2. Double-click **`VonsI.exe`** in the top folder.
 
-That is the whole thing. The first run asks once where your Project 6 folder
-is — you can drag the folder into the window instead of typing — remembers it
-in `data\game-dir.txt`, installs Rust if it is missing, builds the engine, and
-starts the game. Every run after that goes straight to the game.
+That opens the window: **Change** under *Game folder* points it at your own
+copy (the folder that contains `game_scarlett_master.exe`), *Setup* sets the
+resolution, the card preset and the mouse, and **PLAY** starts it. Everything
+is remembered in `data\launcher.ini`.
+
+**`VonsI.cmd`** does the same without a window and reads the same
+`data\launcher.ini`; use it if you prefer a command file, or if the window
+cannot start on your machine. Its first run asks once where your Project 6
+folder is — you can drag the folder into the window instead of typing — and
+remembers it in `data\game-dir.txt`.
+
+Either way the first start installs Rust if it is missing, builds the engine,
+and starts the game. Every run after that goes straight to the game.
 
 If your copy is already unpacked inside the repo, put it in `game\` (or set
 `VICTORY_GAME_DIR`) and you are not asked anything.
@@ -112,6 +121,9 @@ and `bindings.ini`) go with it.
 | `VonsI.cmd` (the one you double-click) | 1920 × 1080 |
 | `launcher\VonsI.cmd` | 1920 × 1080 |
 | `launcher\VonsI-720p.cmd` | 1280 × 720 |
+
+The window (`VonsI.exe`) uses the resolution picked in *Setup*, 1920 × 1080 the
+first time.
 
 The resolution only sets the reported mode and the window size. The title
 draws its scene at its own internal size, so 720p does **not** raise the frame
