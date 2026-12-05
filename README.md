@@ -158,6 +158,17 @@ button.
 A release only offers an update if its tag is a version number (`v1.1`) and it
 has the installer attached as a `.exe` asset.
 
+## About, and your own notes
+
+The window's rail has **About**: the version, who made the pack, what it is built
+on, the license and the state of the updates. **Setup** shows this PC at the top
+— processor, card, memory and Windows — read when the window opens, so a bug
+report can start with what the machine actually is.
+
+If a file called `about.txt` sits next to `VonsI.exe`, its first lines are shown
+on the About page under **NOTES**. Write whatever you want people to read there
+— plain text, a few lines — and it travels inside the pack and the installer.
+
 ## Controls
 
 `bindings.ini` is written on the first run into `data\bindings.ini`. Edit it

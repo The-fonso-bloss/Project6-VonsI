@@ -11,7 +11,7 @@ if not exist "%CSC%" (
 "%CSC%" /nologo /target:winexe /optimize+ ^
   /out:"%~dp0..\VonsI.exe" ^
   /win32icon:"%~dp0..\assets\vi.ico" ^
-  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^
+  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll ^
   "%~dp0VonsI.Launcher.cs"
 if errorlevel 1 (
   echo  The build failed. The reason is above.
