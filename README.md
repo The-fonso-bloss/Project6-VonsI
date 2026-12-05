@@ -145,6 +145,19 @@ It reads your files and writes only that cache. It takes a few minutes and about
 line by line, how much is cached, and a Stop button, so it is never a button
 that promises work without showing it.
 
+## Updates
+
+The window asks GitHub for the newest release when it starts. When there is one,
+a pill appears at the top right — `Update v1.1 · install` — and pressing it
+downloads that release's installer and runs it once the window has closed, so
+the pack updates itself instead of being fetched and installed by hand. What it
+installs is the release's own `VonsI-Setup.exe`, the same file you would have
+downloaded. **Setup → Updates** shows the last answer and a *Check again*
+button.
+
+A release only offers an update if its tag is a version number (`v1.1`) and it
+has the installer attached as a `.exe` asset.
+
 ## Controls
 
 `bindings.ini` is written on the first run into `data\bindings.ini`. Edit it

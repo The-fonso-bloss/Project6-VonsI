@@ -208,8 +208,138 @@ sealed class Settings
     }
 }
 
+// Asks GitHub for the pack's newest release, and can install it from inside the
+// window: the installer is downloaded and then run once this window has gone,
+// so the files it replaces are not locked by the program doing the replacing.
+sealed class UpdateChecker
+{
+    internal const string Api = "https://api.github.com/repos/The-fonso-bloss/Project6-VonsI/releases/latest";
+
+    readonly Action onChanged;
+    public string State = "checking";   // checking, current, available, none, error
+    public string Tag = "";
+    public string AssetUrl = "";
+    public string Message = "Checking for updates…";
+
+    public UpdateChecker(Action onChanged)
+    {
+        this.onChanged = onChanged;
+    }
+
+    public void CheckAsync()
+    {
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate { Check(); });
+    }
+
+    void Check()
+    {
+        string state = "error";
+        string message = "";
+        string tag = "";
+        string url = "";
+        try
+        {
+            System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+            using (System.Net.WebClient client = new System.Net.WebClient())
+            {
+                client.Headers["User-Agent"] = "VonsI/" + Program.AppVersion;
+                client.Headers["Accept"] = "application/vnd.github+json";
+                string json = client.DownloadString(Api);
+                tag = Field(json, "tag_name");
+                url = ExeAsset(json);
+                Version latest;
+                Version running;
+                Version.TryParse(tag.TrimStart('v', 'V'), out latest);
+                Version.TryParse(Program.AppVersion, out running);
+                if (latest == null)
+                {
+                    state = "none";
+                    message = "A release is published, but its tag is not a version number.";
+                }
+                else if (running != null && latest > running && url.Length > 0)
+                {
+                    state = "available";
+                    message = "Version " + tag + " is ready.";
+                }
+                else if (running != null && latest > running)
+                {
+                    state = "none";
+                    message = "Version " + tag + " exists but has no installer attached.";
+                }
+                else
+                {
+                    state = "current";
+                    message = "You have the newest version (" + Program.AppVersion + ").";
+                }
+            }
+        }
+        catch (System.Net.WebException ex)
+        {
+            System.Net.HttpWebResponse response = ex.Response as System.Net.HttpWebResponse;
+            if (response != null && response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                state = "none";
+                message = "No release has been published yet.";
+            }
+            else
+            {
+                state = "error";
+                message = "Could not reach GitHub: " + ex.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            state = "error";
+            message = "Could not check: " + ex.Message;
+        }
+
+        Tag = tag;
+        AssetUrl = url;
+        State = state;
+        Message = message;
+        if (onChanged != null) onChanged();
+    }
+
+    static string Field(string json, string name)
+    {
+        string key = "\"" + name + "\"";
+        int at = json.IndexOf(key);
+        if (at < 0) return "";
+        int colon = json.IndexOf(':', at + key.Length);
+        if (colon < 0) return "";
+        int open = json.IndexOf('"', colon);
+        if (open < 0) return "";
+        int close = json.IndexOf('"', open + 1);
+        if (close < 0) return "";
+        return json.Substring(open + 1, close - open - 1);
+    }
+
+    static string ExeAsset(string json)
+    {
+        int at = json.IndexOf("\"assets\"");
+        if (at < 0) return "";
+        string rest = json.Substring(at);
+        int from = 0;
+        while (true)
+        {
+            int key = rest.IndexOf("\"browser_download_url\"", from);
+            if (key < 0) return "";
+            int colon = rest.IndexOf(':', key);
+            if (colon < 0) return "";
+            int open = rest.IndexOf('"', colon);
+            if (open < 0) return "";
+            int close = rest.IndexOf('"', open + 1);
+            if (close < 0) return "";
+            string url = rest.Substring(open + 1, close - open - 1);
+            if (url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return url;
+            from = close;
+        }
+    }
+}
+
 static class Program
 {
+    internal const string AppVersion = "1.0";
     internal static string Root;
 
     [STAThread]
@@ -224,6 +354,7 @@ static class Program
         if (args.Length > 1 && args[0] == "--shot") return Shot(args[1], args.Length > 2 ? args[2] : "play");
         if (args.Length > 1 && args[0] == "--clicktest") return ClickTest(args[1]);
         if (args.Length > 2 && args[0] == "--shadertest") return ShaderTest(args[1], args[2]);
+        if (args.Length > 1 && args[0] == "--updatetest") return UpdateTest(args[1]);
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -313,6 +444,21 @@ static class Program
         return 0;
     }
 
+    static int UpdateTest(string outPath)
+    {
+        UpdateChecker checker = new UpdateChecker(null);
+        checker.CheckAsync();
+        for (int i = 0; i < 300 && checker.State == "checking"; i++) System.Threading.Thread.Sleep(100);
+        StringBuilder log = new StringBuilder();
+        log.AppendLine("version=" + AppVersion);
+        log.AppendLine("state=" + checker.State);
+        log.AppendLine("tag=" + checker.Tag);
+        log.AppendLine("asset=" + checker.AssetUrl);
+        log.AppendLine("message=" + checker.Message);
+        File.WriteAllText(outPath, log.ToString());
+        return 0;
+    }
+
     // Runs the same translation the Shaders page runs, on whatever folder it is
     // given, and writes the engine's output to a file: proof that the button
     // does the work and not only looks like it would.
@@ -354,7 +500,7 @@ static class Program
         log.AppendLine(form.ClickOn("changeGfx"));
         form.ForcePaint();
         log.AppendLine("settings controls visible: " + form.SettingsControlsVisible());
-        log.AppendLine(form.ClickOn("back"));
+        log.AppendLine(form.ClickOn("play"));
         form.ForcePaint();
         log.AppendLine(form.ClickOn("setup"));
         form.ForcePaint();
@@ -390,17 +536,21 @@ static class Program
 
 sealed class MainForm : Form
 {
-    // Graphite and amber, so the window is not a copy of the violet one.
-    static readonly Color Back = Color.FromArgb(10, 14, 19);
-    static readonly Color BackTop = Color.FromArgb(24, 31, 40);
-    static readonly Color Card = Color.FromArgb(18, 24, 32);
-    static readonly Color CardHot = Color.FromArgb(25, 33, 44);
-    static readonly Color Edge = Color.FromArgb(36, 47, 61);
-    static readonly Color Ink = Color.FromArgb(236, 241, 247);
-    static readonly Color Muted = Color.FromArgb(140, 156, 174);
-    static readonly Color Accent = Color.FromArgb(255, 176, 58);
-    static readonly Color AccentDeep = Color.FromArgb(226, 106, 32);
-    static readonly Color Ice = Color.FromArgb(111, 211, 255);
+    // Blue for the actions, the icon's own magenta for the identity, and black
+    // and white in between. The magenta values are the ones read out of the
+    // icon file, not picked by eye: e030c8, b830c8 and 8838c8.
+    static readonly Color Back = Color.FromArgb(8, 11, 18);
+    static readonly Color BackTop = Color.FromArgb(16, 26, 46);
+    static readonly Color Card = Color.FromArgb(15, 23, 39);
+    static readonly Color CardHot = Color.FromArgb(22, 34, 58);
+    static readonly Color Edge = Color.FromArgb(36, 52, 78);
+    static readonly Color Ink = Color.FromArgb(244, 247, 252);
+    static readonly Color Muted = Color.FromArgb(149, 167, 192);
+    static readonly Color Accent = Color.FromArgb(61, 139, 255);
+    static readonly Color AccentDeep = Color.FromArgb(30, 90, 200);
+    static readonly Color Brand = Color.FromArgb(224, 48, 200);
+    static readonly Color BrandDeep = Color.FromArgb(136, 56, 200);
+    static readonly Color Ice = Color.FromArgb(127, 196, 255);
     static readonly Color Good = Color.FromArgb(85, 214, 154);
     static readonly Color Warn = Color.FromArgb(255, 176, 58);
     static readonly Color Bad = Color.FromArgb(255, 110, 96);
@@ -412,7 +562,11 @@ sealed class MainForm : Form
     readonly TrackBar trkSens = new TrackBar();
 
     readonly ShaderRunner shaders;
+    readonly UpdateChecker updates;
     readonly Timer anim = new Timer();
+    PointF glowAt = new PointF(500f, 320f);
+    PointF glowTarget = new PointF(500f, 320f);
+    float glowEnergy = 0.35f;
     readonly Dictionary<string, float> hot = new Dictionary<string, float>();
     readonly Dictionary<string, Rectangle> hit = new Dictionary<string, Rectangle>();
 
@@ -432,6 +586,7 @@ sealed class MainForm : Form
         StartPage = startPage;
         settings = Settings.Load();
         shaders = new ShaderRunner(OnShadersChanged);
+        updates = new UpdateChecker(OnUpdatesChanged);
 
         Text = "VonsI";
         ClientSize = new Size(1000, 640);
@@ -506,6 +661,7 @@ sealed class MainForm : Form
             anim.Interval = 16;
             anim.Tick += OnAnim;
             anim.Start();
+            updates.CheckAsync();
         }
     }
 
@@ -558,6 +714,21 @@ sealed class MainForm : Form
         if (pageIn < 1f)
         {
             pageIn = Math.Min(1f, pageIn + 0.14f);
+            dirty = true;
+        }
+
+        // the light that follows the pointer, easing instead of jumping
+        float dx = glowTarget.X - glowAt.X;
+        float dy = glowTarget.Y - glowAt.Y;
+        if (Math.Abs(dx) > 0.4f || Math.Abs(dy) > 0.4f)
+        {
+            glowAt = new PointF(glowAt.X + dx * 0.16f, glowAt.Y + dy * 0.16f);
+            dirty = true;
+        }
+        float wanted = 0.35f;
+        if (Math.Abs(glowEnergy - wanted) > 0.01f)
+        {
+            glowEnergy += (wanted - glowEnergy) * 0.05f;
             dirty = true;
         }
 
@@ -614,6 +785,7 @@ sealed class MainForm : Form
         using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, BackTop, Back, 90f))
             g.FillRectangle(b, ClientRectangle);
 
+        DrawMouseLight(g);
         DrawHeader(g);
         DrawRail(g);
 
@@ -627,6 +799,31 @@ sealed class MainForm : Form
         g.Restore(state);
 
         DrawFooter(g);
+    }
+
+    // Two soft pools of light that follow the pointer, one in the icon's
+    // magenta and one in the action blue. They sit under everything else.
+    void DrawMouseLight(Graphics g)
+    {
+        float energy = 0.55f + glowEnergy;
+        DrawPool(g, glowAt.X, glowAt.Y, 300f, Color.FromArgb((int)(26 * energy), Brand));
+        DrawPool(g, glowAt.X + 46f, glowAt.Y + 34f, 200f, Color.FromArgb((int)(20 * energy), Accent));
+    }
+
+    static void DrawPool(Graphics g, float x, float y, float radius, Color colour)
+    {
+        if (colour.A <= 0) return;
+        using (GraphicsPath path = new GraphicsPath())
+        {
+            path.AddEllipse(x - radius, y - radius, radius * 2f, radius * 2f);
+            using (PathGradientBrush brush = new PathGradientBrush(path))
+            {
+                brush.CenterColor = colour;
+                brush.SurroundColors = new Color[] { Color.FromArgb(0, colour) };
+                brush.FocusScales = new PointF(0.15f, 0.15f);
+                g.FillPath(brush, path);
+            }
+        }
     }
 
     void DrawHeader(Graphics g)
@@ -644,6 +841,28 @@ sealed class MainForm : Form
         }
         Nav(g, "min", "–", new Rectangle(934, 15, 26, 26), false);
         Nav(g, "close", "×", new Rectangle(966, 15, 26, 26), false);
+
+        // an update, when one is published, sits in the header where it cannot
+        // be missed, and installs itself from here
+        if (updates.State == "available")
+        {
+            Rectangle pill = new Rectangle(688, 13, 232, 30);
+            hit["installUpdate"] = pill;
+            float h = Hot("installUpdate");
+            using (GraphicsPath p = Round(pill, 15))
+            {
+                using (LinearGradientBrush b = new LinearGradientBrush(pill, Lerp(Brand, Color.White, h * 0.2f), Accent, 20f))
+                    g.FillPath(b, p);
+            }
+            using (Font f = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(248, 250, 255)))
+            {
+                StringFormat c = new StringFormat();
+                c.Alignment = StringAlignment.Center;
+                c.LineAlignment = StringAlignment.Center;
+                g.DrawString("Update " + updates.Tag + "  ·  install", f, b, pill, c);
+            }
+        }
     }
 
     void DrawRail(Graphics g)
@@ -666,15 +885,15 @@ sealed class MainForm : Form
     {
         hit[id] = r;
         float h = Hot(id);
-        int alpha = active ? 56 : (int)(h * 26);
+        int alpha = active ? 64 : (int)(h * 26);
         using (GraphicsPath p = Round(r, 14))
         {
             if (alpha > 0)
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(alpha, 255, 176, 58))) g.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(alpha, Brand))) g.FillPath(b, p);
             if (active)
-                using (Pen pen = new Pen(Color.FromArgb(120, Accent), 1f)) g.DrawPath(pen, p);
+                using (Pen pen = new Pen(Color.FromArgb(150, Brand), 1f)) g.DrawPath(pen, p);
         }
-        Color glyphColour = active ? Accent : (h > 0.5f ? Ink : Muted);
+        Color glyphColour = active ? Brand : (h > 0.5f ? Ink : Muted);
         Rectangle glyph = new Rectangle(r.X + 16, r.Y + 10, 24, 24);
         using (Pen pen = new Pen(glyphColour, 1.7f))
         {
@@ -714,7 +933,7 @@ sealed class MainForm : Form
         using (GraphicsPath p = Round(tile, 16))
         {
             using (SolidBrush b = new SolidBrush(Color.FromArgb(13, 18, 24))) g.FillPath(b, p);
-            using (Pen pen = new Pen(Color.FromArgb(90, Accent), 1.2f)) g.DrawPath(pen, p);
+            using (Pen pen = new Pen(Color.FromArgb(110, Brand), 1.2f)) g.DrawPath(pen, p);
         }
         DrawMonogram(g, new Rectangle(tile.X + 14, tile.Y + 40, 120, 120));
         using (Font f = new Font("Segoe UI Semibold", 9f, FontStyle.Bold))
@@ -733,7 +952,7 @@ sealed class MainForm : Form
         }
 
         using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Accent))
+        using (SolidBrush b = new SolidBrush(Brand))
         {
             g.DrawString("W E L C O M E   T O   V O N S I", f, b, 316, 118);
         }
@@ -850,7 +1069,17 @@ sealed class MainForm : Form
         }
         GhostButton(g, "changeFolder3", new Rectangle(game.Right - 158, game.Y + 46, 126, 36), "Change");
 
-        GhostButton(g, "back", new Rectangle(108, 524, 150, 40), "Back to Play");
+        Rectangle up = new Rectangle(108, 520, 868, 76);
+        FillCard(g, "cardUpdate", up, 18, Hot("cardUpdate"));
+        SectionTitle(g, up, "UPDATES");
+        using (Font f = new Font("Segoe UI", 8.5f))
+        using (SolidBrush b = new SolidBrush(updates.State == "available" ? Accent : Muted))
+        {
+            string text = updates.Message;
+            if (updates.State == "available") text = updates.Message + "  Click the pill at the top right to install it here.";
+            g.DrawString(text, f, b, new RectangleF(up.X + 32, up.Y + 44, 560, 20));
+        }
+        GhostButton(g, "checkUpdate", new Rectangle(up.Right - 158, up.Y + 22, 126, 32), "Check again");
     }
 
     void DrawShaders(Graphics g)
@@ -958,7 +1187,7 @@ sealed class MainForm : Form
         using (GraphicsPath p = Round(r, radius))
         {
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
-            using (Pen pen = new Pen(Lerp(Edge, Color.FromArgb(120, Accent), h), 1f)) g.DrawPath(pen, p);
+            using (Pen pen = new Pen(Lerp(Edge, Color.FromArgb(120, Brand), h), 1f)) g.DrawPath(pen, p);
         }
     }
 
@@ -1008,8 +1237,8 @@ sealed class MainForm : Form
         float h = Hot(id);
         using (GraphicsPath p = Round(r, 9))
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(h > 0f ? (int)(28 + 60 * h) : 22, 255, 176, 58))) g.FillPath(b, p);
-            using (Pen pen = new Pen(Color.FromArgb(70 + (int)(120 * h), Accent), 1f)) g.DrawPath(pen, p);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(h > 0f ? (int)(28 + 60 * h) : 22, Brand))) g.FillPath(b, p);
+            using (Pen pen = new Pen(Color.FromArgb(70 + (int)(120 * h), Brand), 1f)) g.DrawPath(pen, p);
         }
         using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
@@ -1056,18 +1285,18 @@ sealed class MainForm : Form
         }
         Rectangle glowRect = Rectangle.Inflate(r, 3, 3);
         using (GraphicsPath p = Round(glowRect, 14))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 40 * h), 255, 176, 58)))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 40 * h), Brand)))
         {
             g.FillPath(b, p);
         }
         using (GraphicsPath p = Round(r, 12))
         using (LinearGradientBrush b = new LinearGradientBrush(r,
-            Lerp(Accent, Color.White, h * 0.18f), Lerp(AccentDeep, Accent, h * 0.5f), 20f))
+            Lerp(Accent, Color.White, h * 0.18f), Lerp(BrandDeep, Accent, h * 0.5f), 20f))
         {
             g.FillPath(b, p);
         }
         using (Font f = new Font("Segoe UI Semibold", 11f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 16, 6)))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(250, 251, 255)))
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
@@ -1137,13 +1366,12 @@ sealed class MainForm : Form
 
                     using (Font fitted = new Font("Segoe UI Semibold", 100f * scale, FontStyle.Bold, GraphicsUnit.Point))
                     {
-                        using (SolidBrush shadow = new SolidBrush(Color.FromArgb(120, 0, 0, 0)))
+                        using (SolidBrush shadow = new SolidBrush(Color.FromArgb(140, BrandDeep)))
                         {
                             RectangleF shifted = new RectangleF(0, Size * 0.025f, Size, Size);
                             ga.DrawString("VI", fitted, shadow, shifted, sf);
                         }
-                        using (LinearGradientBrush fill = new LinearGradientBrush(box,
-                            Color.FromArgb(255, 118, 66), Color.FromArgb(255, 200, 84), 55f))
+                        using (LinearGradientBrush fill = new LinearGradientBrush(box, Brand, BrandDeep, 55f))
                         {
                             ga.DrawString("VI", fitted, fill, box, sf);
                         }
@@ -1266,6 +1494,7 @@ sealed class MainForm : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (SettleForShot) return;
+        glowTarget = new PointF(e.Location.X, e.Location.Y);
         string id = HitAt(e.Location);
         if (id != hoverId)
         {
@@ -1318,6 +1547,8 @@ sealed class MainForm : Form
         if (id == "runShaders") { RunShaders(); return; }
         if (id == "stopShaders") { shaders.Stop(); return; }
         if (id == "openCache") { OpenCache(); return; }
+        if (id == "installUpdate") { InstallUpdate(); return; }
+        if (id == "checkUpdate") { updates.State = "checking"; updates.Message = "Checking for updates…"; updates.CheckAsync(); Invalidate(); return; }
     }
 
     void PickFolder()
@@ -1388,6 +1619,55 @@ sealed class MainForm : Form
         {
             return "Cache: cannot read it (" + ex.Message + ")";
         }
+    }
+
+    void InstallUpdate()
+    {
+        if (updates.AssetUrl.Length == 0) return;
+        string url = updates.AssetUrl;
+        string tag = updates.Tag;
+        statusNote = "Downloading " + tag + "…";
+        Invalidate();
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            string file = Path.Combine(Path.GetTempPath(), "VonsI-Setup-" + tag + ".exe");
+            string problem = null;
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+                using (System.Net.WebClient client = new System.Net.WebClient())
+                {
+                    client.Headers["User-Agent"] = "VonsI/" + Program.AppVersion;
+                    client.DownloadFile(url, file);
+                }
+            }
+            catch (Exception ex) { problem = ex.Message; }
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (problem != null) { statusNote = "Could not download the update: " + problem; Invalidate(); return; }
+                    // The window has to be gone before the installer replaces
+                    // the files it is running from, so it waits three seconds.
+                    ProcessStartInfo psi = new ProcessStartInfo("cmd.exe",
+                        "/c timeout /t 3 >nul & start \"\" \"" + file + "\"");
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    Process.Start(psi);
+                    Close();
+                }));
+            }
+            catch { }
+        });
+    }
+
+    void OnUpdatesChanged()
+    {
+        try
+        {
+            if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(Invalidate));
+        }
+        catch { }
     }
 
     void OnShadersChanged()
