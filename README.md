@@ -36,32 +36,18 @@ weaker than the one above, expect less.
 
 ## Which graphics card
 
-### The card I run: GeForce GTX 1060, 6 GB
+### What runs it
 
-If you are buying in the low-end and want to run this, the GTX 1060 6 GB is
-the card I would pick — it is the one I run, and all of the above was proven
-on it:
-
-- **6 GB of VRAM** is the real requirement here. 4 GB cards run out of memory
-  before anything else goes wrong.
-- **Pascal has no native mesh shaders**, which is exactly the case this
-  engine's portable path was written for. The card is the target, not a
-  compromise.
-- It is cheap second-hand, quiet, and drives 720p scene targets without
-  trouble.
-
-### Cards of the same class (same rendering path)
+**6 GB of VRAM** is the real requirement — 4 GB cards run out of memory before
+anything else goes wrong — and Pascal has no native mesh shaders, which is the
+case this engine's portable path was written for.
 
 | Card | Notes |
 | --- | --- |
-| GeForce GTX 1060, 6 GB | The card above — the floor I would try. |
+| GeForce GTX 1060, 6 GB | What I run, and the floor I would try. |
 | GeForce GTX 1070 / 1070 Ti | Same Pascal path, more headroom. |
 | GeForce GTX 1080 / 1080 Ti | Same path, more headroom. |
-
-### Newer cards
-
-RTX 20 / 30 / 40 series and Radeon RX 6000 / 7000 have native mesh shaders,
-so they do not need this path at all. **Nothing here was tested on them.**
+| RTX 20 / 30 / 40, RX 6000 / 7000 | Native mesh shaders, so this path is not used. **Not tested here.** |
 
 ### Known to go wrong
 
