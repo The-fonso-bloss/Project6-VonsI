@@ -194,6 +194,8 @@ sealed class Settings
     // 0 max performance, 1 low, 2 medium, 3 high: how much of the card's memory
     // the engine may use for targets and textures.
     public int Level = 3;
+    // "keyboard" or "pad": the engine reads either, and the prompts follow.
+    public string Controls = "keyboard";
 
     public static readonly string[] ShortLevels = new string[] { "Max", "Low", "Med", "High" };
     public static readonly string[] Levels = new string[] { "Max performance", "Low", "Medium", "High" };
@@ -245,6 +247,7 @@ sealed class Settings
                     if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out sens) && sens > 0.0) s.Sensitivity = sens;
                 }
                 else if (key == "VICTORY_MOUSE_INVERT_Y") s.InvertY = val == "1";
+                else if (key == "VICTORY_CONTROLS") s.Controls = val.ToLowerInvariant() == "pad" ? "pad" : "keyboard";
             }
         }
         catch
@@ -270,6 +273,8 @@ sealed class Settings
         text.AppendLine("VICTORY_MOUSE_LOOK=" + (MouseLook ? "0.08" : "0"));
         text.AppendLine("VICTORY_MOUSE_SENS=" + Sensitivity.ToString("0.00", CultureInfo.InvariantCulture));
         text.AppendLine("VICTORY_MOUSE_INVERT_Y=" + (InvertY ? "1" : "0"));
+        text.AppendLine("VICTORY_CONTROLS=" + (Controls == "pad" ? "pad" : "keyboard"));
+        text.AppendLine("VICTORY_PROMPTS=" + (Controls == "pad" ? "gamepad" : "keys"));
         int targets, textures;
         Budgets(CardGb, Level, out targets, out textures);
         text.AppendLine("VICTORY_CARD_PRESET_GB=" + CardGb);
@@ -882,6 +887,18 @@ static class Program
         form.ForcePaint();
         log.AppendLine(form.ClickOn("play"));
         form.ForcePaint();
+        string ini = Settings.PathOf();
+        string backup = File.Exists(ini) ? File.ReadAllText(ini) : null;
+        log.AppendLine(form.ClickOn("quickHeader"));
+        form.ForcePaint();
+        log.AppendLine("panel open=" + form.QuickOpenState() + " rect=" + form.QuickRectState());
+        log.AppendLine(form.ClickOn("qs:0:1"));
+        form.ForcePaint();
+        log.AppendLine(form.ClickOn("qs:1:0"));
+        form.ForcePaint();
+        log.AppendLine("settings now: " + form.SettingsState());
+        try { if (backup != null) File.WriteAllText(ini, backup); }
+        catch { }
         log.AppendLine("rects: " + form.HitList());
         form.Close();
         File.WriteAllText(outPath, log.ToString());
@@ -892,7 +909,8 @@ static class Program
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        MainForm form = new MainForm(which);
+        MainForm form = new MainForm(which.Replace("-open", ""));
+        if (which.EndsWith("-open")) form.OpenQuick();
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-4000, -4000);
         form.SettleForShot = true;
@@ -1379,9 +1397,6 @@ sealed class MainForm : Form
             }
         }
 
-        // Build shaders sits next to Play, the way the pack is used: translate
-        // once, then press Play.
-        Rectangle build = new Rectangle(268, 216, 190, 46);
         if (shaders.Running)
         {
             ShaderProgress(g, new Rectangle(268, 216, 190, 46));
@@ -1393,7 +1408,7 @@ sealed class MainForm : Form
         }
         else if (!hasShaders)
         {
-            GhostButton(g, "runShaders", build, "BUILD SHADERS");
+            GhostButton(g, "runShaders", new Rectangle(268, 216, 190, 46), "BUILD SHADERS");
             using (Font f = new Font("Segoe UI", 7f))
             using (SolidBrush b = new SolidBrush(Muted))
             {
@@ -1416,11 +1431,9 @@ sealed class MainForm : Form
 
         PrimaryButton(g, "playButton", new Rectangle(474, 214, 156, 50), ready ? "PLAY" : "START");
 
-        QuickPanel(g, new Rectangle(668, 76, 308, 224), hasShaders);
-
-        Rectangle c1 = new Rectangle(108, 316, 282, 122);
-        Rectangle c2 = new Rectangle(400, 316, 282, 122);
-        Rectangle c3 = new Rectangle(692, 316, 284, 122);
+        Rectangle c1 = new Rectangle(108, 360, 282, 122);
+        Rectangle c2 = new Rectangle(400, 360, 282, 122);
+        Rectangle c3 = new Rectangle(692, 360, 284, 122);
         FillCard(g, "cardGame", c1, 14, Hot("cardGame"));
         FillCard(g, "cardGfx", c2, 14, Hot("cardGfx"));
         FillCard(g, "cardStatus", c3, 14, Hot("cardStatus"));
@@ -1446,15 +1459,26 @@ sealed class MainForm : Form
             g.DrawString("Settings save themselves to data\\launcher.ini  ·  mouse look " + (settings.MouseLook ? "on" : "off"),
                 f, b, 112, 546);
         }
+
+        // Drawn last: when it is open it grows down over the cards, so it has
+        // to be the one on top.
+        QuickPanel(g, new Rectangle(668, 76, 308, quickOpen ? 262 : 148), hasShaders);
     }
 
     // The settings people change between runs, right where the game starts.
     void QuickPanel(Graphics g, Rectangle r, bool hasShaders)
     {
+        quickRect = r;
         FillCard(g, "quickCard", r, 18, 0f);
         Rectangle head = new Rectangle(r.X + 10, r.Y + 8, r.Width - 20, 34);
         hit["quickHeader"] = head;
         float h = Hot("quickHeader");
+
+        if (h > 0.02f)
+        {
+            using (GraphicsPath p = Round(head, 10))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(18 * h), Brand))) g.FillPath(b, p);
+        }
 
         using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
@@ -1482,35 +1506,42 @@ sealed class MainForm : Form
             int w = (r.Width - 36 - 10) / 2;
             int x1 = r.X + 18;
             int x2 = x1 + w + 10;
-            Chip(g, new Rectangle(x1, r.Y + 52, w, 40), "Keyboard + mouse", Ice);
+            Chip(g, new Rectangle(x1, r.Y + 52, w, 40), settings.Controls == "pad" ? "Controller" : "Keyboard + mouse", Ice);
             Chip(g, new Rectangle(x2, r.Y + 52, w, 40), Settings.ShortLevels[Math.Max(0, Math.Min(3, settings.Level))] + " perf", Brand);
-            Chip(g, new Rectangle(x1, r.Y + 98, w, 40), settings.Mode, Ice);
-            Chip(g, new Rectangle(x2, r.Y + 98, w, 40), hasShaders ? "Shaders ready" : "No shaders yet", hasShaders ? Good : Warn);
-            SmallLink(g, "allSettings", "All settings", new Rectangle(x1, r.Y + 158, 96, 22));
+            Chip(g, new Rectangle(x1, r.Y + 98, w, 40), hasShaders ? "Shaders ready" : "No shaders yet", hasShaders ? Good : Warn);
+            Chip(g, new Rectangle(x2, r.Y + 98, w, 40), settings.Mode, Ice);
             return;
         }
 
         int labelX = r.X + 22;
-        int segX = r.X + 96;
+        int segX = r.X + 100;
         int segW = r.Right - 18 - segX;
-        int rowY = r.Y + 52;
+        int rowY = r.Y + 54;
 
+        QuickRow(g, labelX, rowY, "Controls");
+        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "Keyboard", "Controller" }, settings.Controls == "pad" ? 1 : 0, 0);
+
+        rowY += 38;
         QuickRow(g, labelX, rowY, "Graphics");
-        Segments(g, new Rectangle(segX, rowY - 4, segW, 24), Settings.ShortLevels, Math.Max(0, Math.Min(3, settings.Level)), 0);
+        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), Settings.ShortLevels, Math.Max(0, Math.Min(3, settings.Level)), 1);
 
-        rowY += 36;
+        rowY += 38;
         QuickRow(g, labelX, rowY, "Resolution");
-        Segments(g, new Rectangle(segX, rowY - 4, segW, 24), new string[] { "720p", "1080p", "1440p", "4K" }, Array.IndexOf(Settings.Modes, settings.Mode), 1);
+        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "720p", "1080p", "1440p", "4K" }, Array.IndexOf(Settings.Modes, settings.Mode), 2);
 
-        rowY += 36;
+        rowY += 38;
         QuickRow(g, labelX, rowY, "Mouse look");
-        Segments(g, new Rectangle(segX, rowY - 4, segW, 24), new string[] { "On", "Off" }, settings.MouseLook ? 0 : 1, 2);
+        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "On", "Off" }, settings.MouseLook ? 0 : 1, 3);
 
-        rowY += 36;
+        rowY += 38;
         QuickRow(g, labelX, rowY, "Invert Y");
-        Segments(g, new Rectangle(segX, rowY - 4, segW, 24), new string[] { "On", "Off" }, settings.InvertY ? 0 : 1, 3);
+        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "On", "Off" }, settings.InvertY ? 0 : 1, 4);
 
-        SmallLink(g, "allSettings", "All settings", new Rectangle(r.X + 22, r.Y + r.Height - 26, 96, 22));
+        using (Pen pen = new Pen(Color.FromArgb(38, Edge), 1f))
+        {
+            g.DrawLine(pen, r.X + 22, r.Y + 236, r.Right - 22, r.Y + 236);
+        }
+        SmallLink(g, "allSettings", "All settings", new Rectangle(r.X + 22, r.Y + 242, 96, 18));
     }
 
     void QuickRow(Graphics g, int x, int y, string label)
@@ -1518,7 +1549,7 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 7.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString(label, f, b, x, y + 2);
+            g.DrawString(label, f, b, x, y + 4);
         }
     }
 
@@ -1566,7 +1597,7 @@ sealed class MainForm : Form
                 }
                 using (Pen pen = new Pen(on ? Color.FromArgb(0, 0, 0, 0) : Lerp(Edge, Accent, h), 1f)) g.DrawPath(pen, p);
             }
-            using (Font f = new Font("Segoe UI", 7.5f, on ? FontStyle.Bold : FontStyle.Regular))
+            using (Font f = new Font("Segoe UI", 7f, on ? FontStyle.Bold : FontStyle.Regular))
             using (SolidBrush b = new SolidBrush(on ? Color.FromArgb(250, 252, 255) : Muted))
             {
                 StringFormat c = new StringFormat();
@@ -1575,58 +1606,6 @@ sealed class MainForm : Form
                 g.DrawString(labels[i], f, b, r, c);
             }
         }
-    }
-
-    // A bar that answers the only question worth asking: how long is left.
-    void ShaderProgress(Graphics g, Rectangle r)
-    {
-        int done = shaders.Done;
-        int total = shaders.Total > 0 ? shaders.Total : ShaderRunner.Baseline();
-        if (done > total) total = done;
-        float frac = total > 0 ? Math.Min(1f, (float)done / total) : 0f;
-
-        using (GraphicsPath p = Round(r, 10))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb(34, 44, 60))) g.FillPath(b, p);
-        if (frac > 0.004f)
-        {
-            int w = Math.Max(r.Height, (int)(r.Width * frac));
-            using (GraphicsPath p = Round(new Rectangle(r.X, r.Y, w, r.Height), 10))
-            using (LinearGradientBrush b = new LinearGradientBrush(r, Accent, BrandDeep, 15f)) g.FillPath(b, p);
-        }
-        using (Pen pen = new Pen(Color.FromArgb(90, Brand), 1f))
-        {
-            using (GraphicsPath p = Round(r, 10)) g.DrawPath(pen, p);
-        }
-
-        string label = done > 0
-            ? done.ToString("N0", CultureInfo.InvariantCulture) + " / " + total.ToString("N0", CultureInfo.InvariantCulture)
-            : "STARTING…";
-        using (Font f = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Color.FromArgb(250, 252, 255)))
-        {
-            StringFormat c = new StringFormat();
-            c.Alignment = StringAlignment.Center;
-            c.LineAlignment = StringAlignment.Center;
-            g.DrawString(label, f, b, r, c);
-        }
-    }
-
-    string ShaderLeft()
-    {
-        int done = shaders.Done;
-        int total = shaders.Total > 0 ? shaders.Total : ShaderRunner.Baseline();
-        if (done > total) total = done;
-        if (done <= 0 || shaders.Seconds <= 0) return "Starting the engine…";
-        double left = total > done ? (total - done) * (double)shaders.Seconds / done : 0;
-        string passed = Clock(shaders.Seconds) + " passed";
-        return left >= 1 ? "about " + Clock(left) + " left  ·  " + passed : "almost there  ·  " + passed;
-    }
-
-    static string Clock(double seconds)
-    {
-        int whole = (int)Math.Round(seconds);
-        if (whole < 60) return whole + " s";
-        return (whole / 60) + ":" + (whole % 60).ToString("00", CultureInfo.InvariantCulture);
     }
 
    void DrawSettings(Graphics g)
@@ -1823,6 +1802,58 @@ sealed class MainForm : Form
                 g.DrawLine(pen, card.X + 32, y + 33, card.Right - 32, y + 33);
             }
         }
+    }
+
+    // A bar that answers the only question worth asking: how long is left.
+    void ShaderProgress(Graphics g, Rectangle r)
+    {
+        int done = shaders.Done;
+        int total = shaders.Total > 0 ? shaders.Total : ShaderRunner.Baseline();
+        if (done > total) total = done;
+        float frac = total > 0 ? Math.Min(1f, (float)done / total) : 0f;
+
+        using (GraphicsPath p = Round(r, 10))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(34, 44, 60))) g.FillPath(b, p);
+        if (frac > 0.004f)
+        {
+            int w = Math.Max(r.Height, (int)(r.Width * frac));
+            using (GraphicsPath p = Round(new Rectangle(r.X, r.Y, w, r.Height), 10))
+            using (LinearGradientBrush b = new LinearGradientBrush(r, Accent, BrandDeep, 15f)) g.FillPath(b, p);
+        }
+        using (Pen pen = new Pen(Color.FromArgb(90, Brand), 1f))
+        {
+            using (GraphicsPath p = Round(r, 10)) g.DrawPath(pen, p);
+        }
+
+        string label = done > 0
+            ? done.ToString("N0", CultureInfo.InvariantCulture) + " / " + total.ToString("N0", CultureInfo.InvariantCulture)
+            : "STARTING…";
+        using (Font f = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(250, 252, 255)))
+        {
+            StringFormat c = new StringFormat();
+            c.Alignment = StringAlignment.Center;
+            c.LineAlignment = StringAlignment.Center;
+            g.DrawString(label, f, b, r, c);
+        }
+    }
+
+    string ShaderLeft()
+    {
+        int done = shaders.Done;
+        int total = shaders.Total > 0 ? shaders.Total : ShaderRunner.Baseline();
+        if (done > total) total = done;
+        if (done <= 0 || shaders.Seconds <= 0) return "Starting the engine…";
+        double left = total > done ? (total - done) * (double)shaders.Seconds / done : 0;
+        string passed = Clock(shaders.Seconds) + " passed";
+        return left >= 1 ? "about " + Clock(left) + " left  ·  " + passed : "almost there  ·  " + passed;
+    }
+
+    static string Clock(double seconds)
+    {
+        int whole = (int)Math.Round(seconds);
+        if (whole < 60) return whole + " s";
+        return (whole / 60) + ":" + (whole % 60).ToString("00", CultureInfo.InvariantCulture);
     }
 
     void DrawAbout(Graphics g)
@@ -2250,6 +2281,15 @@ sealed class MainForm : Form
         using (Bitmap b = new Bitmap(Width, Height)) DrawToBitmap(b, new Rectangle(0, 0, Width, Height));
     }
 
+    internal void OpenQuick() { quickOpen = true; }
+
+    internal bool QuickOpenState() { return quickOpen; }
+    internal string QuickRectState() { return quickRect.ToString(); }
+    internal string SettingsState()
+    {
+        return "controls=" + settings.Controls + " level=" + settings.Level + " mode=" + settings.Mode;
+    }
+
     internal string ClickOn(string id)
     {
         Rectangle r;
@@ -2291,6 +2331,29 @@ sealed class MainForm : Form
     // found before the button drawn on top of it, and the button does nothing.
     string HitAt(Point p)
     {
+        // The panel floats over the cards while it is open, so it answers
+        // first and nothing underneath it can be pressed by mistake.
+        if (page == "play" && quickRect.Contains(p))
+        {
+            // Closed, the whole card is the button that opens it.
+            if (!quickOpen) return "quickHeader";
+
+            string inside = "";
+            int closest = int.MaxValue;
+            foreach (KeyValuePair<string, Rectangle> pair in hit)
+            {
+                if (!pair.Value.Contains(p)) continue;
+                if (pair.Key != "quickCard" && pair.Key != "quickHeader" && pair.Key != "allSettings" && !pair.Key.StartsWith("qs:")) continue;
+                int size = pair.Value.Width * pair.Value.Height;
+                if (size < closest)
+                {
+                    closest = size;
+                    inside = pair.Key;
+                }
+            }
+            return inside;
+        }
+
         string best = "";
         int bestArea = int.MaxValue;
         foreach (KeyValuePair<string, Rectangle> pair in hit)
@@ -2306,11 +2369,18 @@ sealed class MainForm : Form
         return best;
     }
 
+    // Everything the window draws as a control. The quick settings panel used
+    // to be missing from this list, so pressing its buttons did nothing.
     static bool Actionable(string id)
     {
-        return id == "play" || id == "setup" || id == "back" || id == "playButton" || id == "rebuild"
-            || id == "logs" || id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3"
-            || id == "changeGfx" || id == "min" || id == "close";
+        if (id.Length == 0) return false;
+        if (id.StartsWith("qs:")) return true;
+        return id == "quickHeader" || id == "allSettings"
+            || id == "play" || id == "setup" || id == "about" || id == "back" || id == "playButton"
+            || id == "rebuild" || id == "logs" || id == "changeFolder" || id == "changeFolder2"
+            || id == "changeFolder3" || id == "changeGfx" || id == "changeGfx2" || id == "min" || id == "close"
+            || id == "runShaders" || id == "stopShaders" || id == "openCache" || id == "autoFit"
+            || id == "checkUpdate" || id == "installUpdate" || id == "openGithub" || id == "openDiscord";
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -2377,10 +2447,11 @@ sealed class MainForm : Form
             int row, pick;
             if (bits.Length == 3 && int.TryParse(bits[1], out row) && int.TryParse(bits[2], out pick))
             {
-                if (row == 0 && pick >= 0 && pick < Settings.ShortLevels.Length) settings.Level = pick;
-                else if (row == 1 && pick >= 0 && pick < Settings.Modes.Length) settings.Mode = Settings.Modes[pick];
-                else if (row == 2) settings.MouseLook = pick == 0;
-                else if (row == 3) settings.InvertY = pick == 0;
+                if (row == 0) settings.Controls = pick == 1 ? "pad" : "keyboard";
+                else if (row == 1 && pick >= 0 && pick < Settings.ShortLevels.Length) settings.Level = pick;
+                else if (row == 2 && pick >= 0 && pick < Settings.Modes.Length) settings.Mode = Settings.Modes[pick];
+                else if (row == 3) settings.MouseLook = pick == 0;
+                else if (row == 4) settings.InvertY = pick == 0;
             }
             SaveAndRefresh();
             return;
@@ -2515,6 +2586,7 @@ sealed class MainForm : Form
 
     bool fitted;
     bool quickOpen;
+    Rectangle quickRect;
 
     void OnMachineChanged()
     {

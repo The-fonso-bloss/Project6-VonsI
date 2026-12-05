@@ -79,8 +79,10 @@ is remembered in `data\launcher.ini`.
 
 The **Quick settings** panel on the Play page shows the four things people
 change most — input, graphics level, resolution and whether the shaders are
-built — and opens with a click into graphics level, resolution, mouse look and
-invert Y, with *All settings* going to the full page.
+built — and opens with a click into controls (keyboard and mouse, or a
+controller), graphics level, resolution, mouse look and invert Y, with *All
+settings* going to the full page. The controller choice writes
+`VICTORY_CONTROLS=pad` plus gamepad prompts, which the engine already reads.
 
 The card preset reads your video memory and sets itself: 4 GB gets 1024 MB for
 render targets and 800 MB of textures, 6 GB gets 1536 and 1200, 8 GB gets 2048
