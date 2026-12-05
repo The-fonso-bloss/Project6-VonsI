@@ -155,6 +155,7 @@ off with `VICTORY_MOUSE_LOOK`, `VICTORY_MOUSE_SENS`, `VICTORY_MOUSE_INVERT_Y`.
 | The build stopped with an error | Read the lines above it. A `link.exe` or linker error means installing Visual Studio Build Tools with *Desktop development with C++*, then running `VonsI.cmd` again. |
 | The Rust install did not finish | Install it by hand from <https://rustup.rs>, then run `VonsI.cmd` again. |
 | `dlltool.exe` was not found during the build | Your Rust is the GNU build, which needs MinGW. Install Visual Studio Build Tools with *Desktop development with C++* (the engine builds with Visual Studio), then run `VonsI.cmd` again. |
+| A card with 3 GB (GTX 1060 3 GB and the like) | Run `play-3gb.cmd` instead of `VonsI.cmd`: it keeps 1 GB for render targets instead of 3 GB, caps the host copies of textures at 800 MB, spends 85 % of the card's budget on them and opens a 1280x720 window. This is as far as the engine goes below 4 GB; it was not tested on 3 GB hardware. |
 | Very low frame rate | This is an experimental engine on old hardware. Close other GPU users, keep the pipeline cache, and read `engine/README.md` for the switches that were measured. |
 | It closes by itself and the window disappears | Run `VonsI.cmd` again: when the engine stops, the launcher now copies what happened to `logs\crashes.log` and prints that path. Send the file with your graphics card name; it names the address and the title's last words. |
 | Crash on the first cutscene | Known on Radeon RX 580. |
