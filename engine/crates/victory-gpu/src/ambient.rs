@@ -175,14 +175,14 @@ fn shade() -> [f32; 2] {
 
 const SOURCE: &str = r#"
 #define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
-#define CX 32
-#define CY 18
+#define CX 64
+#define CY 36
 #define CELLS (CX * CY)
 // The key, past the cells' places: three a cell of light, the slow mean,
 // the places, then what the brightest of them send out.
 #define BRIGHT (2 * CELLS + 1)
-#define PX 80
-#define PY 45
+#define PX 160
+#define PY 90
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
@@ -439,9 +439,9 @@ void clamp_reflection(uint3 at : SV_DispatchThreadID) {
 "#;
 
 /// Bytes of the cells' buffer and of the points'.
-const CELLS: u64 = 32 * 18;
+const CELLS: u64 = 64 * 36;
 const CELL_BYTES: u64 = (2 * CELLS + 2) * 16;
-const POINT_BYTES: u64 = 80 * 45 * 64;
+const POINT_BYTES: u64 = 160 * 90 * 64;
 
 struct Pass {
     root: ID3D12RootSignature,
@@ -612,7 +612,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         };
         match role {
             Role::Radiance => {
-                run(&pass.keep, 4, 5, 1, Some(&pass.cells));
+                run(&pass.keep, 8, 9, 1, Some(&pass.cells));
                 run(&pass.mean, 1, 1, 1, Some(&pass.cells));
                 KEPT.store(true, Ordering::Relaxed);
             }
@@ -626,8 +626,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
             }
             Role::Resolve => {
                 if constant == 0.0 {
-                    run(&pass.place, 4, 5, 1, Some(&pass.cells));
-                    run(&pass.gather, 10, 23, 1, Some(&pass.points));
+                    run(&pass.place, 8, 9, 1, Some(&pass.cells));
+                    run(&pass.gather, 20, 45, 1, Some(&pass.points));
                 }
                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1, None);
                 list.clear_gpu_dirty();

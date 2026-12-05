@@ -46,17 +46,19 @@ if not defined VICTORY_LOG set "VICTORY_LOG=warn"
 
 rem ---- the light ---------------------------------------------
 rem  The title traces rays for the light in shade: the ceiling lamp, its
-rem  bounce on the walls, the shade in a crease. The engine runs those
-rem  programs translated, so a room is lit the way the title lights it,
-rem  for some 40 ms a frame more on a 7900 XTX.
-rem  VICTORY_BVH_BUILDER=0 leaves that out: the pack puts an estimate of
-rem  the light back instead, a mean of what is on screen, which smears a
-rem  room flat. The share of the estimate and the key the shade gets are
-rem  the Setup page's four Room light steps. Too bright or too dim with the
-rem  estimate, put one of these there and start again:
-rem    VICTORY_AMBIENT=1         all of the estimate (0.8 dimmer, 0 off)
-rem    VICTORY_AMBIENT_FILL=0.30 the key the shade gets (0.55 brighter)
-if not defined VICTORY_BVH_BUILDER set "VICTORY_BVH_BUILDER=1"
+rem  bounce on the walls, the shade in a crease. Those rays need the
+rem  title's own structure builder. With that builder on, this card ran
+rem  the title at one frame a second and then stopped it with an access
+rem  violation (pack 1.11), so the builder stays off.
+rem  In its place the pack keeps an estimate of that light: what the
+rem  surfaces on screen send out, kept in cells and spread from there,
+rem  with a shade in creases. It follows the hour, the room and its lamps.
+rem  The Setup page's four Room light steps write the share of the
+rem  estimate and the share of the key (the brightest cells: sky, sun,
+rem  lamps):
+rem    VICTORY_AMBIENT=1          all of the estimate (0.8 dimmer, 0 off)
+rem    VICTORY_AMBIENT_FILL=0.30  the key the shade gets (0.55 brighter)
+if not defined VICTORY_BVH_BUILDER set "VICTORY_BVH_BUILDER=0"
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
 if not defined VICTORY_AMBIENT_FILL set "VICTORY_AMBIENT_FILL=0.30"
 
@@ -136,7 +138,7 @@ rem  source changes in a way that matters to the picture.
 :engine
 rem  In the label's own block: --build jumps straight here. A word, not a
 rem  sentence, so that the stamp reads back exactly.
-set "ENGINE_REV=title-air-3"
+set "ENGINE_REV=title-air-4"
 set "STAMP=%ROOT%\engine\target\.engine-rev"
 set "HAVE_REV="
 if exist "%STAMP%" for /f "usebackq delims=" %%R in ("%STAMP%") do set "HAVE_REV=%%R"
