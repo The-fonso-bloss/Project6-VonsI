@@ -121,15 +121,15 @@ rather do the steps by hand; `VonsI.cmd` never needs them.
 ## Translating the shaders (optional, and it makes runs quicker)
 
 The engine translates every shader the first time it meets one, in the middle of
-a run. **`VonsI.exe` → Shaders → Translate now** runs that same translator over
-your own files ahead of time and writes the result to `cache\shaders`, so the
-run finds it there instead of waiting.
+a run. The big **TRANSLATE THE SHADERS** button on the main screen runs that same
+translator over your own files ahead of time and writes the result to
+`cache\shaders`, so the run finds it there instead of waiting. Press it, wait for
+it to finish, then press PLAY.
 
 It reads your files and writes only that cache. It takes a few minutes and about
 700 MB of disk (measured: 22,778 shaders, 739 MB, 100 seconds on the Ryzen 5
-3600 machine), once per engine build. The page shows the engine's own output
-line by line, how much is cached, and a Stop button, so it is never a button
-that promises work without showing it.
+3600 machine), once per engine build. The card shows the engine's own last line,
+how much is cached, and a Stop button while it runs.
 
 ## Updates
 

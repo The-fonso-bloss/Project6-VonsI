@@ -217,6 +217,9 @@ sealed class Machine
     public string Gpu = "";
     public string Ram = "";
     public string Os = "";
+    public int Threads;
+    public ulong GpuBytes;
+    public string Vram = "";
 
     [StructLayout(LayoutKind.Sequential)]
     struct MemoryStatus
@@ -264,6 +267,17 @@ sealed class Machine
         }
         catch { }
         if (Gpu.Length == 0) Gpu = RegistryGpu();
+        Vram = VramText();
+
+        try
+        {
+            int threads;
+            if (int.TryParse(First("SELECT NumberOfLogicalProcessors FROM Win32_Processor", "NumberOfLogicalProcessors"), out threads))
+            {
+                Threads = threads;
+            }
+        }
+        catch { }
 
         try
         {
@@ -288,7 +302,7 @@ sealed class Machine
 
     // The first video controller is often a virtual display (Parsec, RDP, a
     // VM), so the real card is the one with the most memory that is not one.
-    static string BestGpu()
+    string BestGpu()
     {
         string best = "";
         ulong bestRam = 0;
@@ -318,7 +332,78 @@ sealed class Machine
                 }
             }
         }
+        GpuBytes = bestRam;
         return best;
+    }
+
+    // AdapterRAM is a 32-bit number and lies on cards with more than 4 GB, so
+    // the driver's own 64-bit figure is preferred when it is there.
+    string VramText()
+    {
+        try
+        {
+            using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+            {
+                if (key != null)
+                {
+                    long best = 0;
+                    foreach (string name in key.GetSubKeyNames())
+                    {
+                        using (Microsoft.Win32.RegistryKey child = key.OpenSubKey(name))
+                        {
+                            if (child == null) continue;
+                            object value = child.GetValue("HardwareInformation.qwMemorySize");
+                            if (value == null) continue;
+                            long bytes = 0;
+                            try { bytes = Convert.ToInt64(value); }
+                            catch { }
+                            if (bytes > best) best = bytes;
+                        }
+                    }
+                    if (best > 0) return Gb(best);
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            // Newer drivers keep the real figure under the adapter's own key.
+            using (Microsoft.Win32.RegistryKey video = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Video"))
+            {
+                if (video != null)
+                {
+                    long best = 0;
+                    foreach (string guid in video.GetSubKeyNames())
+                    {
+                        using (Microsoft.Win32.RegistryKey node = video.OpenSubKey(guid + @"\0000"))
+                        {
+                            if (node == null) continue;
+                            object value = node.GetValue("HardwareInformation.qwMemorySize");
+                            if (value == null) continue;
+                            long bytes = 0;
+                            try { bytes = Convert.ToInt64(value); }
+                            catch { }
+                            if (bytes > best) best = bytes;
+                        }
+                    }
+                    if (best > 0) return Gb(best);
+                }
+            }
+        }
+        catch { }
+        if (GpuBytes > 0) return Gb((long)GpuBytes);
+        return "";
+    }
+
+    static string Gb(long bytes)
+    {
+        double gb = bytes / (1024.0 * 1024.0 * 1024.0);
+        double whole = Math.Round(gb);
+        string number = Math.Abs(gb - whole) <= 0.3 ? whole.ToString("0", CultureInfo.InvariantCulture)
+                                                    : gb.ToString("0.#", CultureInfo.InvariantCulture);
+        return number + " GB video memory";
     }
 
     static string First(string query, string property)
@@ -375,7 +460,7 @@ sealed class Machine
         return chips.ToArray();
     }
 
-    static string Short(string text, int most)
+    public static string Short(string text, int most)
     {
         text = text.Replace("(R)", "").Replace("(TM)", "").Replace("  ", " ").Trim();
         return text.Length <= most ? text : text.Substring(0, most - 1) + "…";
@@ -799,7 +884,7 @@ sealed class MainForm : Form
         };
         Controls.Add(cmbPreset);
 
-        chkLook.Text = "Mouse look";
+        chkLook.Text = "On";
         chkLook.ForeColor = Ink;
         chkLook.BackColor = Card;
         chkLook.FlatStyle = FlatStyle.Flat;
@@ -807,7 +892,7 @@ sealed class MainForm : Form
         chkLook.CheckedChanged += delegate { settings.MouseLook = chkLook.Checked; SaveAndRefresh(); };
         Controls.Add(chkLook);
 
-        chkInvert.Text = "Invert mouse Y";
+        chkInvert.Text = "On";
         chkInvert.ForeColor = Ink;
         chkInvert.BackColor = Card;
         chkInvert.FlatStyle = FlatStyle.Flat;
@@ -974,7 +1059,6 @@ sealed class MainForm : Form
         GraphicsState state = g.Save();
         g.TranslateTransform(0, offset);
         if (page == "play") DrawPlay(g);
-        else if (page == "shaders") DrawShaders(g);
         else if (page == "about") DrawAbout(g);
         else DrawSettings(g);
         g.Restore(state);
@@ -1051,9 +1135,8 @@ sealed class MainForm : Form
         Rectangle rail = new Rectangle(20, 76, 72, 452);
         FillCard(g, "rail", rail, 18, 0f);
         NavItem(g, "play", "Play", new Rectangle(28, 92, 56, 62), page == "play", 0);
-        NavItem(g, "shaders", "Shaders", new Rectangle(28, 162, 56, 62), page == "shaders", 1);
-        NavItem(g, "setup", "Setup", new Rectangle(28, 232, 56, 62), page == "settings", 1);
-        NavItem(g, "about", "About", new Rectangle(28, 302, 56, 62), page == "about", 2);
+        NavItem(g, "setup", "Setup", new Rectangle(28, 162, 56, 62), page == "settings", 1);
+        NavItem(g, "about", "About", new Rectangle(28, 232, 56, 62), page == "about", 2);
         using (Font f = new Font("Segoe UI", 7f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
@@ -1111,68 +1194,137 @@ sealed class MainForm : Form
         }
     }
 
-    void DrawPlay(Graphics g)
+   void DrawPlay(Graphics g)
     {
         string game = Program.GameDir();
         string engine = Program.EngineExe();
         bool ready = game.Length > 0 && engine.Length > 0;
+        bool canTranslate = engine.Length > 0 && game.Length > 0 && !shaders.Running;
 
-        Rectangle hero = new Rectangle(108, 76, 868, 268);
+        Rectangle hero = new Rectangle(108, 76, 868, 172);
         FillCard(g, "hero", hero, 18, 0f);
 
-        Rectangle tile = new Rectangle(136, 104, 148, 212);
+        Rectangle tile = new Rectangle(134, 92, 130, 140);
         using (GraphicsPath p = Round(tile, 16))
         {
             using (SolidBrush b = new SolidBrush(Color.FromArgb(13, 18, 24))) g.FillPath(b, p);
             using (Pen pen = new Pen(Color.FromArgb(110, Brand), 1.2f)) g.DrawPath(pen, p);
         }
-        DrawMonogram(g, new Rectangle(tile.X + 14, tile.Y + 40, 120, 120));
-        using (Font f = new Font("Segoe UI Semibold", 9f, FontStyle.Bold))
+        DrawMonogram(g, new Rectangle(tile.X + 15, tile.Y + 12, 100, 100));
+        using (Font f = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
-            g.DrawString("VONSI", f, b, new RectangleF(tile.X, tile.Y + 172, tile.Width, 18), c);
+            g.DrawString("VONSI", f, b, new RectangleF(tile.X, tile.Y + 116, tile.Width, 14), c);
         }
-        using (Font f = new Font("Segoe UI", 7f))
+        using (Font f = new Font("Segoe UI", 6.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
-            g.DrawString("1.0", f, b, new RectangleF(tile.X, tile.Y + 190, tile.Width, 14), c);
+            g.DrawString("1.0", f, b, new RectangleF(tile.X, tile.Y + 129, tile.Width, 12), c);
         }
 
-        using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
+        using (Font f = new Font("Segoe UI", 7.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Brand))
         {
-            g.DrawString("W E L C O M E   T O   V O N S I", f, b, 316, 118);
+            g.DrawString("W E L C O M E   T O   V O N S I", f, b, 292, 96);
         }
-        using (Font f = new Font("Segoe UI Semibold", 25f, FontStyle.Bold))
+        using (Font f = new Font("Segoe UI Semibold", 21f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString(ready ? "READY TO PLAY" : "ONE STEP LEFT", f, b, 312, 140);
+            g.DrawString(ready ? "READY TO PLAY" : "ONE STEP LEFT", f, b, 288, 114);
         }
-        using (Font f = new Font("Segoe UI", 9f))
+        using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
             string line = ready
-                ? "Engine built · game folder set · " + settings.Summary()
+                ? "Engine built · " + settings.Mode + " · mouse look " + (settings.MouseLook ? "on" : "off")
                 : (game.Length == 0 ? "Pick your game folder to start. It must hold game_scarlett_master.exe."
                                     : "The engine is not built yet. Start once and it builds itself.");
-            g.DrawString(line, f, b, new RectangleF(316, 194, 520, 44));
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(line, f, b, new RectangleF(292, 154, 400, 18), nowrap);
         }
         if (statusNote.Length > 0)
         {
             using (Font f = new Font("Segoe UI", 8f))
             using (SolidBrush b = new SolidBrush(Ice))
             {
-                g.DrawString(statusNote, f, b, new RectangleF(316, 232, 520, 20));
+                StringFormat nowrap = new StringFormat();
+                nowrap.Trimming = StringTrimming.EllipsisCharacter;
+                nowrap.FormatFlags = StringFormatFlags.NoWrap;
+                g.DrawString(statusNote, f, b, new RectangleF(292, 176, 360, 18), nowrap);
             }
         }
 
-        Rectangle c1 = new Rectangle(108, 360, 282, 118);
-        Rectangle c2 = new Rectangle(400, 360, 282, 118);
-        Rectangle c3 = new Rectangle(692, 360, 284, 118);
+        // The one big thing this page is for: press it, wait once, then play.
+        PrimaryButton(g, "playButton", new Rectangle(hero.Right - 268, hero.Y + 56, 232, 68),
+            ready ? "PLAY" : "START");
+        using (Font f = new Font("Segoe UI", 7.5f))
+        using (SolidBrush b = new SolidBrush(Muted))
+        {
+            StringFormat c = new StringFormat();
+            c.Alignment = StringAlignment.Center;
+            g.DrawString(settings.Mode + "  ·  " + (settings.ThreeGb ? "3 GB profile" : "standard profile"),
+                f, b, new RectangleF(hero.Right - 268, hero.Y + 132, 232, 16), c);
+        }
+
+        Rectangle sh = new Rectangle(108, 260, 868, 140);
+        FillCard(g, "cardShader", sh, 18, 0f);
+        SectionTitle(g, sh, "TRANSLATE THE SHADERS");
+
+        int cached = CacheFiles();
+        string head = shaders.Running ? "Translating your shaders now…"
+                    : (cached > 0 ? "Already translated" : "Do the slow part once");
+        using (Font f = new Font("Segoe UI Semibold", 13f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(shaders.Running ? Accent : Ink))
+        {
+            g.DrawString(head, f, b, sh.X + 32, sh.Y + 42);
+        }
+        using (Font f = new Font("Segoe UI", 8f))
+        {
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            using (SolidBrush b = new SolidBrush(Muted))
+            {
+                g.DrawString("Runs the engine's shader translation once, so the game does not have to wait for it.",
+                    f, b, new RectangleF(sh.X + 32, sh.Y + 68, 470, 16), nowrap);
+            }
+            using (SolidBrush b = new SolidBrush(Ice))
+            {
+                g.DrawString(CacheInfo(), f, b, new RectangleF(sh.X + 32, sh.Y + 86, 496, 16), nowrap);
+            }
+            string last = LastShaderLine();
+            if (last.Length > 0)
+            {
+                using (Font m = new Font("Consolas", 7.5f))
+                using (SolidBrush b = new SolidBrush(shaders.Running ? Accent : Muted))
+                {
+                    g.DrawString(last, m, b, new RectangleF(sh.X + 32, sh.Y + 108, 496, 16), nowrap);
+                }
+            }
+            else
+            {
+                using (SolidBrush b = new SolidBrush(Muted))
+                {
+                    g.DrawString("Once per engine build. The cache stays, so play straight after it finishes.", f, b,
+                        new RectangleF(sh.X + 32, sh.Y + 108, 496, 16), nowrap);
+                }
+            }
+        }
+
+        PrimaryButton(g, "runShaders", new Rectangle(sh.Right - 330, sh.Y + 38, 298, 56),
+            shaders.Running ? "TRANSLATING…" : "TRANSLATE THE SHADERS", canTranslate);
+        if (shaders.Running) GhostButton(g, "stopShaders", new Rectangle(sh.Right - 330, sh.Y + 100, 298, 28), "Stop");
+        else GhostButton(g, "openCache", new Rectangle(sh.Right - 330, sh.Y + 100, 298, 28), "Open cache folder");
+
+        Rectangle c1 = new Rectangle(108, 412, 282, 106);
+        Rectangle c2 = new Rectangle(400, 412, 282, 106);
+        Rectangle c3 = new Rectangle(692, 412, 284, 106);
         FillCard(g, "cardGame", c1, 14, Hot("cardGame"));
         FillCard(g, "cardGfx", c2, 14, Hot("cardGfx"));
         FillCard(g, "cardStatus", c3, 14, Hot("cardStatus"));
@@ -1189,98 +1341,77 @@ sealed class MainForm : Form
 
         CardTitle(g, c3, "Status");
         CardValue(g, c3, engine.Length > 0 ? "Engine built" : "Builds on first start", engine.Length > 0 ? Good : Warn);
-        CardNote(g, c3, Program.CrashLog().Length > 0 ? "A crash log is saved in logs\\" : "Rust and the build tools install themselves.");
+        CardNote(g, c3, Program.CrashLog().Length > 0 ? "A crash log is saved in logs\\\\" : "Rust and the build tools install themselves.");
         Action(g, "rebuild", c3, "Rebuild");
-        SmallLink(g, "logs", "Logs", new Rectangle(c3.X + 20, c3.Y + c3.Height - 30, 44, 20));
 
-        Rectangle bar = new Rectangle(108, 500, 868, 68);
-        FillCard(g, "bar", bar, 16, 0f);
-        using (Font f = new Font("Segoe UI", 9.5f))
-        using (SolidBrush b = new SolidBrush(Ink))
-        {
-            g.DrawString(settings.Mode + "  ·  " + (settings.ThreeGb ? "3 GB profile" : "standard profile"), f, b, bar.X + 20, bar.Y + 13);
-        }
-        using (Font f = new Font("Segoe UI", 8f))
+        using (Font f = new Font("Segoe UI", 7.5f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("Settings save themselves to data\\launcher.ini", f, b, bar.X + 20, bar.Y + 38);
+            g.DrawString("Settings save themselves to data\\\\launcher.ini  ·  mouse look " + (settings.MouseLook ? "on" : "off"),
+                f, b, 112, 546);
         }
-        PrimaryButton(g, "playButton", new Rectangle(bar.Right - 210, bar.Y + 12, 190, 44),
-            ready ? "PLAY" : "START");
     }
 
-    void DrawSettings(Graphics g)
+   void DrawSettings(Graphics g)
     {
-        // this PC, before anything is started
-        Rectangle pc = new Rectangle(108, 76, 868, 118);
+        Rectangle pc = new Rectangle(108, 76, 868, 190);
         FillCard(g, "cardPc", pc, 18, 0f);
         SectionTitle(g, pc, "THIS PC");
-        string[] chips = machine.Chips();
-        int x = pc.X + 32;
-        int y = pc.Y + 50;
-        foreach (string chip in chips)
-        {
-            using (Font f = new Font("Segoe UI", 8.5f))
-            {
-                Size size = TextRenderer.MeasureText(chip, f);
-                Rectangle pill = new Rectangle(x, y, size.Width + 22, 28);
-                if (pill.Right > pc.Right - 24)
-                {
-                    x = pc.X + 32;
-                    y += 34;
-                    pill = new Rectangle(x, y, size.Width + 22, 28);
-                }
-                using (GraphicsPath p = Round(pill, 14))
-                {
-                    using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 22, 34, 58))) g.FillPath(b, p);
-                    using (Pen pen = new Pen(Edge, 1f)) g.DrawPath(pen, p);
-                }
-                using (SolidBrush b = new SolidBrush(Ink))
-                {
-                    StringFormat c = new StringFormat();
-                    c.Alignment = StringAlignment.Center;
-                    c.LineAlignment = StringAlignment.Center;
-                    g.DrawString(chip, f, b, pill, c);
-                }
-                x = pill.Right + 10;
-            }
-        }
 
-        // the settings themselves, one row each, like a grown-up settings page
-        Rectangle gfx = new Rectangle(108, 206, 868, 272);
+        int cw = 402;
+        int ch = 66;
+        int x1 = pc.X + 24;
+        int x2 = x1 + cw + 16;
+        int y1 = pc.Y + 40;
+        int y2 = y1 + ch + 8;
+
+        SpecCard(g, new Rectangle(x1, y1, cw, ch), 0,
+            machine.Ready ? Machine.Short(machine.Cpu, 40) : "Reading this PC…",
+            machine.Ready ? (machine.Threads > 0 ? machine.Threads + " threads" : "") : "");
+        SpecCard(g, new Rectangle(x2, y1, cw, ch), 1,
+            machine.Ready ? Machine.Short(machine.Gpu, 40) : "",
+            machine.Vram);
+        SpecCard(g, new Rectangle(x1, y2, cw, ch), 2,
+            machine.Ram.Replace(" GB RAM", " GB"),
+            "System RAM");
+        SpecCard(g, new Rectangle(x2, y2, cw, ch), 3,
+            machine.Ready ? Machine.Short(machine.Os, 34) : "",
+            "Windows");
+
+        Rectangle gfx = new Rectangle(108, 278, 868, 228);
         FillCard(g, "settingsGfx", gfx, 18, 0f);
         SectionTitle(g, gfx, "GRAPHICS");
-        int row = gfx.Y + 44;
+        int row = gfx.Y + 42;
         int controlRight = gfx.Right - 252;
 
         SettingRow(g, gfx, row, "Resolution", "The reported mode and the window; the title draws its own scene size.", false);
-        Place(cmbMode, controlRight, row - 2, 220, 26);
-        row += 44;
+        Place(cmbMode, controlRight, row - 4, 220, 26);
 
+        row += 38;
         SettingRow(g, gfx, row, "Card preset", settings.ThreeGb ? "1 GB for render targets, textures capped at 800 MB." : "What the engine uses when nothing else is set.", false);
-        Place(cmbPreset, controlRight, row - 2, 220, 26);
-        row += 44;
+        Place(cmbPreset, controlRight, row - 4, 220, 26);
 
+        row += 38;
         SettingRow(g, gfx, row, "Mouse look", "The mouse steers the camera while the game is focused.", false);
-        chkLook.Location = new Point(controlRight, row + 2);
+        chkLook.Location = new Point(controlRight, row);
         chkLook.Size = new Size(120, 24);
-        row += 44;
 
+        row += 38;
         SettingRow(g, gfx, row, "Invert mouse Y", "Pushing the mouse forward looks up instead of down.", false);
-        chkInvert.Location = new Point(controlRight, row + 2);
+        chkInvert.Location = new Point(controlRight, row);
         chkInvert.Size = new Size(140, 24);
-        row += 44;
 
+        row += 38;
         SettingRow(g, gfx, row, "Mouse sensitivity", "Multiplying the title's own mouse scale (1.0 is what it ships with).", true);
-        trkSens.Location = new Point(controlRight - 30, row - 4);
+        trkSens.Location = new Point(controlRight - 34, row - 8);
         trkSens.Size = new Size(190, 40);
         using (Font f = new Font("Segoe UI Semibold", 11f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString(settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture) + "×", f, b, controlRight + 172, row + 2);
+            g.DrawString(settings.Sensitivity.ToString("0.0", CultureInfo.InvariantCulture) + "×", f, b, controlRight + 166, row + 2);
         }
 
-        Rectangle game = new Rectangle(108, 490, 868, 96);
+        Rectangle game = new Rectangle(108, 518, 868, 76);
         FillCard(g, "cardFolder", game, 18, Hot("cardFolder"));
         hit["changeFolder2"] = game;
         SectionTitle(g, game, "GAME FOLDER");
@@ -1288,14 +1419,104 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI", 9.5f))
         using (SolidBrush b = new SolidBrush(dir.Length > 0 ? Ink : Warn))
         {
-            g.DrawString(dir.Length > 0 ? ShortPath(dir) : "Not set: the first start asks for it.", f, b, new RectangleF(game.X + 32, game.Y + 44, 640, 24));
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(dir.Length > 0 ? ShortPath(dir) : "Not set: the first start asks for it.", f, b, new RectangleF(game.X + 32, game.Y + 40, 660, 20), nowrap);
         }
-        using (Font f = new Font("Segoe UI", 8f))
+        GhostButton(g, "changeFolder3", new Rectangle(game.Right - 158, game.Y + 22, 126, 34), "Change");
+    }
+
+    // One card per part, with the part's own drawing, like a spec sheet.
+    void SpecCard(Graphics g, Rectangle r, int icon, string title, string note)
+    {
+        FillCard(g, "spec" + icon, r, 12, 0f);
+        SpecIcon(g, icon, new Rectangle(r.X + 18, r.Y + 18, 30, 30));
+
+        using (Font f = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Ink))
+        {
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(title.Length > 0 ? title : "—", f, b, new RectangleF(r.X + 62, r.Y + 12, r.Width - 76, 20), nowrap);
+        }
+
+        string label = icon == 0 ? "PROCESSOR" : icon == 1 ? "GRAPHICS" : icon == 2 ? "MEMORY" : "SYSTEM";
+        using (Font f = new Font("Segoe UI", 7f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
-            g.DrawString("The folder that contains game_scarlett_master.exe, from your own copy.", f, b, new RectangleF(game.X + 32, game.Y + 66, 640, 20));
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(Space(label) + (note.Length > 0 ? "  /  " + note : ""), f, b,
+                new RectangleF(r.X + 62, r.Y + 38, r.Width - 76, 16), nowrap);
         }
-        GhostButton(g, "changeFolder3", new Rectangle(game.Right - 158, game.Y + 32, 126, 34), "Change");
+    }
+
+    static string Space(string text)
+    {
+        System.Text.StringBuilder built = new System.Text.StringBuilder();
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (i > 0) built.Append(' ');
+            built.Append(text[i]);
+        }
+        return built.ToString();
+    }
+
+    // Drawn, not loaded: the pack stays one file and nothing has to be found
+    // next to it.
+    void SpecIcon(Graphics g, int kind, Rectangle r)
+    {
+        using (Pen pen = new Pen(Color.FromArgb(210, Ink), 1.4f))
+        {
+            pen.LineJoin = LineJoin.Round;
+            if (kind == 0)
+            {
+                g.DrawRectangle(pen, r.X + 7, r.Y + 7, 16, 16);
+                g.DrawRectangle(pen, r.X + 12, r.Y + 12, 6, 6);
+                for (int i = 0; i < 3; i++)
+                {
+                    int at = r.X + 11 + i * 4;
+                    g.DrawLine(pen, at, r.Y + 2, at, r.Y + 7);
+                    g.DrawLine(pen, at, r.Y + 23, at, r.Y + 28);
+                    int down = r.Y + 11 + i * 4;
+                    g.DrawLine(pen, r.X + 2, down, r.X + 7, down);
+                    g.DrawLine(pen, r.X + 23, down, r.X + 28, down);
+                }
+            }
+            else if (kind == 1)
+            {
+                g.DrawRectangle(pen, r.X + 3, r.Y + 6, 24, 16);
+                g.DrawLine(pen, r.X + 15, r.Y + 22, r.X + 15, r.Y + 26);
+                g.DrawLine(pen, r.X + 9, r.Y + 26, r.X + 21, r.Y + 26);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(120, Brand)))
+                {
+                    g.FillRectangle(b, r.X + 7, r.Y + 10, 16, 8);
+                }
+            }
+            else if (kind == 2)
+            {
+                g.DrawRectangle(pen, r.X + 4, r.Y + 9, 22, 12);
+                g.DrawLine(pen, r.X + 8, r.Y + 21, r.X + 8, r.Y + 24);
+                g.DrawLine(pen, r.X + 22, r.Y + 21, r.X + 22, r.Y + 24);
+                for (int i = 0; i < 4; i++)
+                {
+                    int at = r.X + 8 + i * 5;
+                    g.DrawLine(pen, at, r.Y + 12, at, r.Y + 18);
+                }
+            }
+            else
+            {
+                g.DrawArc(pen, r.X + 5, r.Y + 4, 20, 20, 160, 250);
+                g.DrawLine(pen, r.X + 15, r.Y + 14, r.X + 22, r.Y + 8);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(210, Ink)))
+                {
+                    g.FillEllipse(b, r.X + 13, r.Y + 12, 4, 4);
+                }
+            }
+        }
     }
 
     void SettingRow(Graphics g, Rectangle card, int y, string label, string note, bool last)
@@ -1311,11 +1532,14 @@ sealed class MainForm : Form
             StringFormat nowrap = new StringFormat();
             nowrap.Trimming = StringTrimming.EllipsisCharacter;
             nowrap.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString(note, f, b, new RectangleF(card.X + 32, y + 17, 520, 18), nowrap);
+            g.DrawString(note, f, b, new RectangleF(card.X + 32, y + 15, 520, 16), nowrap);
         }
-        using (Pen pen = new Pen(Color.FromArgb(last ? 0 : 40, Edge), 1f))
+        if (!last)
         {
-            if (!last) g.DrawLine(pen, card.X + 32, y + 38, card.Right - 32, y + 38);
+            using (Pen pen = new Pen(Color.FromArgb(40, Edge), 1f))
+            {
+                g.DrawLine(pen, card.X + 32, y + 33, card.Right - 32, y + 33);
+            }
         }
     }
 
@@ -1423,96 +1647,6 @@ sealed class MainForm : Form
         catch { return ""; }
     }
 
-    void DrawShaders(Graphics g)
-    {
-        string engine = Program.EngineExe();
-        string game = Program.GameDir();
-        bool canRun = engine.Length > 0 && game.Length > 0 && !shaders.Running;
-
-        Rectangle top = new Rectangle(108, 76, 868, 178);
-        FillCard(g, "shaderTop", top, 18, 0f);
-        SectionTitle(g, top, "TRANSLATE THE SHADERS");
-
-        using (Font f = new Font("Segoe UI Semibold", 15f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Ink))
-        {
-            g.DrawString(shaders.Running ? "Translating…" : "Do the slow part once", f, b, top.X + 32, top.Y + 46);
-        }
-        using (Font f = new Font("Segoe UI", 8.5f))
-        using (SolidBrush b = new SolidBrush(Muted))
-        {
-            g.DrawString("The engine translates every shader it meets while the game runs. This runs the same translator over", f, b, top.X + 32, top.Y + 76);
-            g.DrawString("your own files now and puts the result in the cache, so a run finds it there instead of waiting.", f, b, top.X + 32, top.Y + 92);
-            g.DrawString("It reads your files and writes only the cache. Minutes, not seconds, and once per engine build.", f, b, top.X + 32, top.Y + 108);
-        }
-
-        string cache = CacheInfo();
-        using (Font f = new Font("Segoe UI", 8f))
-        using (SolidBrush b = new SolidBrush(Ice))
-        {
-            g.DrawString(cache, f, b, new RectangleF(top.X + 32, top.Y + 130, 520, 18));
-        }
-        if (engine.Length == 0)
-        {
-            using (Font f = new Font("Segoe UI", 8f))
-            using (SolidBrush b = new SolidBrush(Warn))
-            {
-                g.DrawString("The engine is not built yet: press Rebuild on the Play page first.", f, b, new RectangleF(top.X + 32, top.Y + 148, 620, 18));
-            }
-        }
-        else if (game.Length == 0)
-        {
-            using (Font f = new Font("Segoe UI", 8f))
-            using (SolidBrush b = new SolidBrush(Warn))
-            {
-                g.DrawString("No game folder yet: set it on the Play page first.", f, b, new RectangleF(top.X + 32, top.Y + 148, 620, 18));
-            }
-        }
-
-        PrimaryButton(g, "runShaders", new Rectangle(top.Right - 210, top.Y + 52, 178, 40), "Translate now", canRun);
-        GhostButton(g, "openCache", new Rectangle(top.Right - 210, top.Y + 104, 178, 34), "Open cache folder");
-        if (shaders.Running)
-        {
-            GhostButton(g, "stopShaders", new Rectangle(top.Right - 210, top.Y + 104, 178, 34), "Stop");
-        }
-
-        Rectangle log = new Rectangle(108, 266, 868, 272);
-        FillCard(g, "shaderLog", log, 18, 0f);
-        SectionTitle(g, log, shaders.Running ? "WORKING" : "OUTPUT");
-
-        using (Font f = new Font("Consolas", 8.5f))
-        {
-            int y = log.Y + 50;
-            List<string> lines;
-            lock (shaders) { lines = new List<string>(shaders.Lines); }
-            if (lines.Count == 0)
-            {
-                using (SolidBrush b = new SolidBrush(Muted))
-                {
-                    g.DrawString("Nothing translated yet. \"Translate now\" runs the engine's own shaders command; its output appears here.", f, b, log.X + 32, y);
-                }
-            }
-            else
-            {
-                int first = Math.Max(0, lines.Count - 16);
-                for (int i = first; i < lines.Count; i++)
-                {
-                    bool last = i == lines.Count - 1 && shaders.Running;
-                    Color colour = last ? Accent : (lines[i].StartsWith("  ") ? Muted : Ink);
-                    using (SolidBrush b = new SolidBrush(colour))
-                    {
-                        string text = lines[i];
-                        if (text.Length > 118) text = text.Substring(0, 117) + "…";
-                        g.DrawString(text, f, b, log.X + 32, y);
-                    }
-                    y += 15;
-                }
-            }
-        }
-
-        GhostButton(g, "back", new Rectangle(108, 552, 150, 34), "Back to Play");
-    }
-
     // ---- small drawing helpers ------------------------------------------
 
     void Place(Control c, int x, int y, int w, int h)
@@ -1555,7 +1689,10 @@ sealed class MainForm : Form
         using (Font f = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(colour))
         {
-            g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 40, card.Width - 40, 26));
+            StringFormat nowrap = new StringFormat();
+            nowrap.Trimming = StringTrimming.EllipsisCharacter;
+            nowrap.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 34, card.Width - 116, 26), nowrap);
         }
     }
 
@@ -1567,13 +1704,13 @@ sealed class MainForm : Form
             StringFormat nowrap = new StringFormat();
             nowrap.Trimming = StringTrimming.EllipsisCharacter;
             nowrap.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 70, card.Width - 40, 16), nowrap);
+            g.DrawString(text, f, b, new RectangleF(card.X + 20, card.Y + 62, card.Width - 40, 16), nowrap);
         }
     }
 
     void Action(Graphics g, string id, Rectangle card, string text)
     {
-        Rectangle r = new Rectangle(card.Right - 92, card.Y + card.Height - 32, 74, 24);
+        Rectangle r = new Rectangle(card.Right - 92, card.Y + 32, 74, 24);
         hit[id] = r;
         float h = Hot(id);
         using (GraphicsPath p = Round(r, 9))
@@ -1884,7 +2021,6 @@ sealed class MainForm : Form
         if (id == "logs") { OpenLogs(); return; }
         if (id == "changeGfx" || id == "changeGfx2") { SetPage("settings"); return; }
         if (id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3") { PickFolder(); return; }
-        if (id == "shaders") { if (page != "shaders") SetPage("shaders"); return; }
         if (id == "about") { if (page != "about") SetPage("about"); return; }
         if (id == "runShaders") { RunShaders(); return; }
         if (id == "stopShaders") { shaders.Stop(); return; }
@@ -2015,6 +2151,26 @@ sealed class MainForm : Form
             if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(Invalidate));
         }
         catch { }
+    }
+
+    int CacheFiles()
+    {
+        string dir = Path.Combine(Program.Root, Path.Combine("cache", "shaders"));
+        if (!Directory.Exists(dir)) return 0;
+        try { return Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length; }
+        catch { return 0; }
+    }
+
+    string LastShaderLine()
+    {
+        List<string> lines;
+        lock (shaders) { lines = new List<string>(shaders.Lines); }
+        for (int i = lines.Count - 1; i >= 0; i--)
+        {
+            string line = lines[i].Trim();
+            if (line.Length > 0) return line.Length > 96 ? line.Substring(0, 95) + "…" : line;
+        }
+        return "";
     }
 
     void OnShadersChanged()
