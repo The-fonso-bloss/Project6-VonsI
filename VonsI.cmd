@@ -21,6 +21,14 @@ if /i "%~1"=="--build" set "BUILD_ONLY=1"
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\launcher\launcher-banner.ps1" <nul 2>nul
 
+rem ---- settings saved by the window (VonsI.exe) ---------------
+rem  The window writes data\launcher.ini; whatever it set wins over the
+rem  defaults below. This only fills in what is missing, so a preset like
+rem  play-3gb.cmd, or a variable you set yourself, still wins over both.
+if not exist "%ROOT%\data\launcher.ini" goto :no_window_settings
+for /f "usebackq tokens=1,* delims==" %%A in ("%ROOT%\data\launcher.ini") do if not defined %%A set "%%A=%%B"
+:no_window_settings
+
 rem ---- folders, display mode and defaults --------------------
 if not exist "%ROOT%\data" mkdir "%ROOT%\data" >nul 2>nul
 if not exist "%ROOT%\cache" mkdir "%ROOT%\cache" >nul 2>nul

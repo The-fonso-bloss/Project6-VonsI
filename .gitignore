@@ -6,6 +6,8 @@ cache/
 # Build output.
 engine/target/
 *.exe
+# The window ships as a built file: a tester has nothing to compile.
+!VonsI.exe
 *.pdb
 *.log
 *.bin.tmp
