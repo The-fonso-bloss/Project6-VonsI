@@ -23,6 +23,110 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
+// Runs the engine's own `shaders` command: every shader the title ships is
+// translated into the cache ahead of time, so a run does not have to. Output is
+// captured line by line, because that is the only honest sign of progress.
+sealed class ShaderRunner
+{
+    readonly object gate = new object();
+    readonly Action onChanged;
+    public readonly List<string> Lines = new List<string>();
+    public bool Running;
+    public int ExitCode = int.MinValue;
+    Process proc;
+
+    public ShaderRunner(Action onChanged)
+    {
+        this.onChanged = onChanged;
+    }
+
+    public bool Start(string exe, string folder)
+    {
+        lock (gate) { if (Running) return false; }
+        ProcessStartInfo psi = new ProcessStartInfo(exe, "shaders " + Quote(folder));
+        psi.UseShellExecute = false;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        psi.CreateNoWindow = true;
+        psi.WorkingDirectory = Program.Root;
+        psi.EnvironmentVariables["VICTORY_CACHE_DIR"] = Path.Combine(Program.Root, "cache");
+        psi.EnvironmentVariables["VICTORY_DATA_DIR"] = Path.Combine(Program.Root, "data");
+
+        proc = new Process();
+        proc.StartInfo = psi;
+        proc.EnableRaisingEvents = true;
+        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { Add(e.Data); };
+        proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { Add(e.Data); };
+        proc.Exited += delegate
+        {
+            lock (gate)
+            {
+                Running = false;
+                try { ExitCode = proc.ExitCode; } catch { ExitCode = -1; }
+            }
+            Notify();
+        };
+
+        Add("$ victory shaders \"" + folder + "\"");
+        try { proc.Start(); }
+        catch (Exception ex)
+        {
+            Add("Could not start the engine: " + ex.Message);
+            return false;
+        }
+        lock (gate) { Running = true; }
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+        Notify();
+        return true;
+    }
+
+    public void Stop()
+    {
+        Process p;
+        lock (gate) { p = proc; }
+        if (p == null) return;
+        try { if (!p.HasExited) p.Kill(); } catch { }
+        Add("Stopped by you.");
+    }
+
+    public List<string> Snapshot()
+    {
+        List<string> copy;
+        lock (gate) { copy = new List<string>(Lines); }
+        return copy;
+    }
+
+    public bool WaitForExit(int timeoutMs)
+    {
+        Process p;
+        lock (gate) { p = proc; }
+        if (p == null) return false;
+        return p.WaitForExit(timeoutMs);
+    }
+
+    void Add(string line)
+    {
+        if (line == null) return;
+        lock (gate)
+        {
+            Lines.Add(line.TrimEnd());
+            if (Lines.Count > 400) Lines.RemoveRange(0, Lines.Count - 400);
+        }
+        Notify();
+    }
+
+    void Notify()
+    {
+        if (onChanged != null) onChanged();
+    }
+
+    static string Quote(string path)
+    {
+        return "\"" + path.TrimEnd('\\') + "\"";
+    }
+}
+
 sealed class Settings
 {
     public string Mode = "1920x1080";
@@ -119,6 +223,7 @@ static class Program
         if (args.Length > 1 && args[0] == "--selftest") return SelfTest(args[1]);
         if (args.Length > 1 && args[0] == "--shot") return Shot(args[1], args.Length > 2 ? args[2] : "play");
         if (args.Length > 1 && args[0] == "--clicktest") return ClickTest(args[1]);
+        if (args.Length > 2 && args[0] == "--shadertest") return ShaderTest(args[1], args[2]);
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -208,6 +313,30 @@ static class Program
         return 0;
     }
 
+    // Runs the same translation the Shaders page runs, on whatever folder it is
+    // given, and writes the engine's output to a file: proof that the button
+    // does the work and not only looks like it would.
+    static int ShaderTest(string folder, string outPath)
+    {
+        StringBuilder log = new StringBuilder();
+        string engine = EngineExe();
+        log.AppendLine("engine=" + (engine.Length > 0 ? engine : "(not built)"));
+        log.AppendLine("folder=" + folder);
+        if (engine.Length == 0)
+        {
+            File.WriteAllText(outPath, log.ToString());
+            return 1;
+        }
+        ShaderRunner runner = new ShaderRunner(null);
+        bool started = runner.Start(engine, folder);
+        bool finished = started && runner.WaitForExit(300000);
+        log.AppendLine("started=" + started + " finished=" + finished + " exit=" + runner.ExitCode);
+        foreach (string line in runner.Snapshot()) log.AppendLine(line);
+        log.AppendLine("running=" + runner.Running);
+        File.WriteAllText(outPath, log.ToString());
+        return 0;
+    }
+
     // Presses the painted buttons in process, so the hit rectangles are checked
     // without a mouse: this is the only way to prove the Change buttons act.
     static int ClickTest(string outPath)
@@ -282,6 +411,7 @@ sealed class MainForm : Form
     readonly CheckBox chkInvert = new CheckBox();
     readonly TrackBar trkSens = new TrackBar();
 
+    readonly ShaderRunner shaders;
     readonly Timer anim = new Timer();
     readonly Dictionary<string, float> hot = new Dictionary<string, float>();
     readonly Dictionary<string, Rectangle> hit = new Dictionary<string, Rectangle>();
@@ -301,6 +431,7 @@ sealed class MainForm : Form
     {
         StartPage = startPage;
         settings = Settings.Load();
+        shaders = new ShaderRunner(OnShadersChanged);
 
         Text = "VonsI";
         ClientSize = new Size(1000, 640);
@@ -367,7 +498,7 @@ sealed class MainForm : Form
         Controls.Add(trkSens);
 
         ApplyToControls();
-        if (StartPage == "settings") SetPage("settings");
+        if (StartPage != "play") SetPage(StartPage);
 
         if (!SettleForShot)
         {
@@ -463,6 +594,9 @@ sealed class MainForm : Form
     {
         anim.Stop();
         anim.Dispose();
+        // A translation that outlived the window would keep the CPU busy with
+        // nothing on screen to stop it.
+        if (shaders.Running) shaders.Stop();
         base.OnFormClosed(e);
     }
 
@@ -487,7 +621,9 @@ sealed class MainForm : Form
         float offset = (1f - pageIn) * (1f - pageIn) * 16f;
         GraphicsState state = g.Save();
         g.TranslateTransform(0, offset);
-        if (page == "play") DrawPlay(g); else DrawSettings(g);
+        if (page == "play") DrawPlay(g);
+        else if (page == "shaders") DrawShaders(g);
+        else DrawSettings(g);
         g.Restore(state);
 
         DrawFooter(g);
@@ -515,7 +651,8 @@ sealed class MainForm : Form
         Rectangle rail = new Rectangle(20, 76, 72, 452);
         FillCard(g, "rail", rail, 18, 0f);
         NavItem(g, "play", "Play", new Rectangle(28, 92, 56, 62), page == "play", true);
-        NavItem(g, "setup", "Setup", new Rectangle(28, 162, 56, 62), page == "settings", false);
+        NavItem(g, "shaders", "Shaders", new Rectangle(28, 162, 56, 62), page == "shaders", false);
+        NavItem(g, "setup", "Setup", new Rectangle(28, 232, 56, 62), page == "settings", false);
         using (Font f = new Font("Segoe UI", 7f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
@@ -716,6 +853,96 @@ sealed class MainForm : Form
         GhostButton(g, "back", new Rectangle(108, 524, 150, 40), "Back to Play");
     }
 
+    void DrawShaders(Graphics g)
+    {
+        string engine = Program.EngineExe();
+        string game = Program.GameDir();
+        bool canRun = engine.Length > 0 && game.Length > 0 && !shaders.Running;
+
+        Rectangle top = new Rectangle(108, 76, 868, 178);
+        FillCard(g, "shaderTop", top, 18, 0f);
+        SectionTitle(g, top, "TRANSLATE THE SHADERS");
+
+        using (Font f = new Font("Segoe UI Semibold", 15f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Ink))
+        {
+            g.DrawString(shaders.Running ? "Translating…" : "Do the slow part once", f, b, top.X + 32, top.Y + 46);
+        }
+        using (Font f = new Font("Segoe UI", 8.5f))
+        using (SolidBrush b = new SolidBrush(Muted))
+        {
+            g.DrawString("The engine translates every shader it meets while the game runs. This runs the same translator over", f, b, top.X + 32, top.Y + 76);
+            g.DrawString("your own files now and puts the result in the cache, so a run finds it there instead of waiting.", f, b, top.X + 32, top.Y + 92);
+            g.DrawString("It reads your files and writes only the cache. Minutes, not seconds, and once per engine build.", f, b, top.X + 32, top.Y + 108);
+        }
+
+        string cache = CacheInfo();
+        using (Font f = new Font("Segoe UI", 8f))
+        using (SolidBrush b = new SolidBrush(Ice))
+        {
+            g.DrawString(cache, f, b, new RectangleF(top.X + 32, top.Y + 130, 520, 18));
+        }
+        if (engine.Length == 0)
+        {
+            using (Font f = new Font("Segoe UI", 8f))
+            using (SolidBrush b = new SolidBrush(Warn))
+            {
+                g.DrawString("The engine is not built yet: press Rebuild on the Play page first.", f, b, new RectangleF(top.X + 32, top.Y + 148, 620, 18));
+            }
+        }
+        else if (game.Length == 0)
+        {
+            using (Font f = new Font("Segoe UI", 8f))
+            using (SolidBrush b = new SolidBrush(Warn))
+            {
+                g.DrawString("No game folder yet: set it on the Play page first.", f, b, new RectangleF(top.X + 32, top.Y + 148, 620, 18));
+            }
+        }
+
+        PrimaryButton(g, "runShaders", new Rectangle(top.Right - 210, top.Y + 52, 178, 40), "Translate now", canRun);
+        GhostButton(g, "openCache", new Rectangle(top.Right - 210, top.Y + 104, 178, 34), "Open cache folder");
+        if (shaders.Running)
+        {
+            GhostButton(g, "stopShaders", new Rectangle(top.Right - 210, top.Y + 104, 178, 34), "Stop");
+        }
+
+        Rectangle log = new Rectangle(108, 266, 868, 272);
+        FillCard(g, "shaderLog", log, 18, 0f);
+        SectionTitle(g, log, shaders.Running ? "WORKING" : "OUTPUT");
+
+        using (Font f = new Font("Consolas", 8.5f))
+        {
+            int y = log.Y + 50;
+            List<string> lines;
+            lock (shaders) { lines = new List<string>(shaders.Lines); }
+            if (lines.Count == 0)
+            {
+                using (SolidBrush b = new SolidBrush(Muted))
+                {
+                    g.DrawString("Nothing translated yet. \"Translate now\" runs the engine's own shaders command; its output appears here.", f, b, log.X + 32, y);
+                }
+            }
+            else
+            {
+                int first = Math.Max(0, lines.Count - 16);
+                for (int i = first; i < lines.Count; i++)
+                {
+                    bool last = i == lines.Count - 1 && shaders.Running;
+                    Color colour = last ? Accent : (lines[i].StartsWith("  ") ? Muted : Ink);
+                    using (SolidBrush b = new SolidBrush(colour))
+                    {
+                        string text = lines[i];
+                        if (text.Length > 118) text = text.Substring(0, 117) + "…";
+                        g.DrawString(text, f, b, log.X + 32, y);
+                    }
+                    y += 15;
+                }
+            }
+        }
+
+        GhostButton(g, "back", new Rectangle(108, 552, 150, 34), "Back to Play");
+    }
+
     // ---- small drawing helpers ------------------------------------------
 
     void Place(Control c, int x, int y, int w, int h)
@@ -809,10 +1036,24 @@ sealed class MainForm : Form
         }
     }
 
-    void PrimaryButton(Graphics g, string id, Rectangle r, string text)
+    void PrimaryButton(Graphics g, string id, Rectangle r, string text, bool enabled = true)
     {
-        hit[id] = r;
-        float h = Hot(id);
+        if (enabled) hit[id] = r;
+        float h = enabled ? Hot(id) : 0f;
+        if (!enabled)
+        {
+            using (GraphicsPath p = Round(r, 12))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 42, 56))) g.FillPath(b, p);
+            using (Font f = new Font("Segoe UI Semibold", 11f, FontStyle.Bold))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(110, 126, 142)))
+            {
+                StringFormat c = new StringFormat();
+                c.Alignment = StringAlignment.Center;
+                c.LineAlignment = StringAlignment.Center;
+                g.DrawString("▶  " + text, f, b, r, c);
+            }
+            return;
+        }
         Rectangle glowRect = Rectangle.Inflate(r, 3, 3);
         using (GraphicsPath p = Round(glowRect, 14))
         using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(26 + 40 * h), 255, 176, 58)))
@@ -1073,6 +1314,10 @@ sealed class MainForm : Form
         if (id == "logs") { OpenLogs(); return; }
         if (id == "changeGfx" || id == "changeGfx2") { SetPage("settings"); return; }
         if (id == "changeFolder" || id == "changeFolder2" || id == "changeFolder3") { PickFolder(); return; }
+        if (id == "shaders") { if (page != "shaders") SetPage("shaders"); return; }
+        if (id == "runShaders") { RunShaders(); return; }
+        if (id == "stopShaders") { shaders.Stop(); return; }
+        if (id == "openCache") { OpenCache(); return; }
     }
 
     void PickFolder()
@@ -1105,6 +1350,53 @@ sealed class MainForm : Form
     {
         SaveAndRefresh();
         Start(VonsI(""));
+    }
+
+    void RunShaders()
+    {
+        string engine = Program.EngineExe();
+        string game = Program.GameDir();
+        if (engine.Length == 0 || game.Length == 0) { Invalidate(); return; }
+        shaders.Start(engine, game);
+        Invalidate();
+    }
+
+    void OpenCache()
+    {
+        string dir = Path.Combine(Program.Root, Path.Combine("cache", "shaders"));
+        Directory.CreateDirectory(dir);
+        try { Process.Start("explorer.exe", "\"" + dir + "\""); }
+        catch (Exception ex) { statusNote = "Could not open the folder: " + ex.Message; Invalidate(); }
+    }
+
+    string CacheInfo()
+    {
+        string dir = Path.Combine(Program.Root, Path.Combine("cache", "shaders"));
+        if (!Directory.Exists(dir)) return "Cache: empty, nothing translated yet.";
+        try
+        {
+            string[] files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+            long bytes = 0;
+            foreach (string file in files)
+            {
+                try { bytes += new FileInfo(file).Length; } catch { }
+            }
+            if (files.Length == 0) return "Cache: empty, nothing translated yet.";
+            return "Cache: " + files.Length + " files, " + (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB in cache\\shaders";
+        }
+        catch (Exception ex)
+        {
+            return "Cache: cannot read it (" + ex.Message + ")";
+        }
+    }
+
+    void OnShadersChanged()
+    {
+        try
+        {
+            if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(Invalidate));
+        }
+        catch { }
     }
 
     void Rebuild()
