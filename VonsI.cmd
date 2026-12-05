@@ -45,17 +45,18 @@ if not defined VICTORY_PROMPTS set "VICTORY_PROMPTS=keys"
 if not defined VICTORY_LOG set "VICTORY_LOG=warn"
 
 rem ---- the light ---------------------------------------------
-rem  The title traces rays for the light in shade and finds nothing here,
-rem  so the engine puts an estimate of it back: 0.6 of it when nothing is
-rem  set, which leaves a shadowed street close to black. The estimate is a
-rem  mean of what is on screen, so a room's own walls, unlit, average to
-rem  nothing: the estimate alone leaves a room with one bright window almost
-rem  black. The pack asks for all of it, lets a share of the key (the sky and
-rem  the sun the openings let in) reach the shade. The air is left as the
-rem  title has it, so a room keeps the haze it had. Too bright or too dim,
-rem  put one of these in data\launcher.ini and start again:
+rem  The title traces rays for the light in shade: the ceiling lamp, its
+rem  bounce on the walls, the shade in a crease. The engine runs those
+rem  programs translated, so a room is lit the way the title lights it,
+rem  for some 40 ms a frame more on a 7900 XTX.
+rem  VICTORY_BVH_BUILDER=0 leaves that out: the pack puts an estimate of
+rem  the light back instead, a mean of what is on screen, which smears a
+rem  room flat. The share of the estimate and the key the shade gets are
+rem  the Setup page's four Room light steps. Too bright or too dim with the
+rem  estimate, put one of these there and start again:
 rem    VICTORY_AMBIENT=1         all of the estimate (0.8 dimmer, 0 off)
 rem    VICTORY_AMBIENT_FILL=0.30 the key the shade gets (0.55 brighter)
+if not defined VICTORY_BVH_BUILDER set "VICTORY_BVH_BUILDER=1"
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
 if not defined VICTORY_AMBIENT_FILL set "VICTORY_AMBIENT_FILL=0.30"
 
