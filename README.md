@@ -77,6 +77,11 @@ copy (the folder that contains `game_scarlett_master.exe`), *Setup* sets the
 resolution, the card preset and the mouse, and **PLAY** starts it. Everything
 is remembered in `data\launcher.ini`.
 
+The **Quick settings** panel on the Play page shows the four things people
+change most — input, graphics level, resolution and whether the shaders are
+built — and opens with a click into graphics level, resolution, mouse look and
+invert Y, with *All settings* going to the full page.
+
 The card preset reads your video memory and sets itself: 4 GB gets 1024 MB for
 render targets and 800 MB of textures, 6 GB gets 1536 and 1200, 8 GB gets 2048
 and 1600. *Setup* shows the four parts of your PC at the top and has an
@@ -127,10 +132,10 @@ rather do the steps by hand; `VonsI.cmd` never needs them.
 ## Translating the shaders (optional, and it makes runs quicker)
 
 The engine translates every shader the first time it meets one, in the middle of
-a run. The big **TRANSLATE THE SHADERS** button on the main screen runs that same
-translator over your own files ahead of time and writes the result to
-`cache\shaders`, so the run finds it there instead of waiting. Press it, wait for
-it to finish, then press PLAY.
+a run. The **BUILD SHADERS** button next to PLAY runs that same translator over
+your own files ahead of time and writes the result to `cache\shaders`, so the run
+finds it there instead of waiting. Press it, wait for it to finish, then press
+PLAY.
 
 It reads your files and writes only that cache. It takes a few minutes and about
 700 MB of disk (measured: 22,778 shaders, 739 MB, 100 seconds on the Ryzen 5
