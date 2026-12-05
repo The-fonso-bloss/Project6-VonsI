@@ -768,7 +768,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.1";
+    internal const string AppVersion = "1.2";
     internal static string Root;
 
     [STAThread]
@@ -1021,14 +1021,14 @@ sealed class MainForm : Form
     string hoverId = "";
     string pressId = "";
     string statusNote = "";
-    float pageIn = 1f;
     float fade = 0f;
-    // The page on its way out, kept as a picture so the two can cross over
-    // instead of one disappearing before the other arrives.
-    Bitmap pageSnap;
-    Bitmap pageFrame;
-    float pageOut = 1f;
-    bool painted;
+    // The rail marker is the only thing that moves when the page changes: the
+    // pages themselves appear at once, so two of them are never on screen.
+    float railAt;
+    int railRow;
+    int cachedFiles = -1;
+    DateTime cachedFilesAt;
+    Bitmap backArt;
 
     internal bool SettleForShot;
 
@@ -1105,6 +1105,8 @@ sealed class MainForm : Form
         Controls.Add(trkSens);
 
         ApplyToControls();
+        railRow = RowOf(StartPage);
+        railAt = railRow;
         if (StartPage != "play") SetPage(StartPage);
 
         if (SettleForShot)
@@ -1143,12 +1145,15 @@ sealed class MainForm : Form
         Invalidate();
     }
 
+    static int RowOf(string which)
+    {
+        return which == "settings" ? 1 : which == "about" ? 2 : 0;
+    }
+
     void SetPage(string which)
     {
-        if (painted && which != page) CapturePage();
-        if (which != page) pageOut = 0f;
         page = which;
-        pageIn = 0f;
+        railRow = RowOf(which);
         bool s = which == "settings";
         cmbMode.Visible = s;
         cmbPreset.Visible = s;
@@ -1171,22 +1176,17 @@ sealed class MainForm : Form
             Opacity = fade;
             dirty = true;
         }
-        if (pageIn < 1f)
+        // The marker slides from the row you left to the row you picked, while
+        // the page under it is already the new one.
+        float railLeft = railRow - railAt;
+        if (Math.Abs(railLeft) > 0.004f)
         {
-            pageIn = Math.Min(1f, pageIn + 0.20f);
+            railAt += railLeft * 0.24f;
             dirty = true;
         }
-        if (pageOut < 1f)
+        else if (railAt != railRow)
         {
-            pageOut = Math.Min(1f, pageOut + 0.20f);
-            dirty = true;
-        }
-        if (pageOut >= 1f && pageSnap != null)
-        {
-            // The picture has faded out: drop it, and repaint once so no ghost
-            // of the last frame stays on the window.
-            pageSnap.Dispose();
-            pageSnap = null;
+            railAt = railRow;
             dirty = true;
         }
 
@@ -1241,8 +1241,7 @@ sealed class MainForm : Form
         // A translation that outlived the window would keep the CPU busy with
         // nothing on screen to stop it.
         if (shaders.Running) shaders.Stop();
-        if (pageSnap != null) { pageSnap.Dispose(); pageSnap = null; }
-        if (pageFrame != null) { pageFrame.Dispose(); pageFrame = null; }
+        if (backArt != null) { backArt.Dispose(); backArt = null; }
         base.OnFormClosed(e);
     }
 
@@ -1257,65 +1256,30 @@ sealed class MainForm : Form
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         hit.Clear();
 
-        using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, BackTop, Back, 90f))
-            g.FillRectangle(b, ClientRectangle);
+        // The window's own gradient never changes, so it is painted once and
+        // copied after that instead of being rebuilt brush-first every frame.
+        if (backArt == null || backArt.Width != Width || backArt.Height != Height)
+        {
+            if (backArt != null) backArt.Dispose();
+            backArt = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+            using (Graphics bg = Graphics.FromImage(backArt))
+            using (LinearGradientBrush b = new LinearGradientBrush(
+                new Rectangle(0, 0, backArt.Width, backArt.Height), BackTop, Back, 90f))
+            {
+                bg.FillRectangle(b, new Rectangle(0, 0, backArt.Width, backArt.Height));
+            }
+        }
+        g.DrawImageUnscaled(backArt, 0, 0);
 
         DrawMouseLight(g);
         DrawHeader(g);
         DrawRail(g);
 
-        painted = true;
-
-        // The page leaving, for the few frames it is still on its way out.
-        if (pageSnap != null && pageOut < 1f)
-        {
-            float gone = Ease(pageOut);
-            Layer(g, pageSnap, 1f - gone, -16f * gone);
-        }
-
-        if (pageIn < 1f)
-        {
-            // Only while a page is arriving: the content is drawn to a picture
-            // so it can rise and fade. At rest it goes straight to the window,
-            // which is what keeps the window light.
-            if (pageFrame == null || pageFrame.Width != Width || pageFrame.Height != Height)
-            {
-                if (pageFrame != null) pageFrame.Dispose();
-                pageFrame = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
-            }
-            using (Graphics pg = Graphics.FromImage(pageFrame))
-            {
-                pg.SmoothingMode = SmoothingMode.AntiAlias;
-                pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                RenderPage(pg);
-            }
-            float here = Ease(pageIn);
-            Layer(g, pageFrame, here, 18f * (1f - here));
-        }
-        else
-        {
-            RenderPage(g);
-        }
-
+        // A page is drawn once, straight to the window. Keeping a picture of
+        // the one you left is what made the two overlap for a moment, and it
+        // cost more per frame than the whole page does.
+        RenderPage(g);
         DrawFooter(g);
-    }
-
-    void CapturePage()
-    {
-        if (pageSnap != null) { pageSnap.Dispose(); pageSnap = null; }
-        if (Width <= 0 || Height <= 0) return;
-        pageSnap = new Bitmap(Width, Height);
-        using (Graphics pg = Graphics.FromImage(pageSnap))
-        {
-            pg.SmoothingMode = SmoothingMode.AntiAlias;
-            pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            RenderPage(pg);
-        }
-        hit.Clear();
     }
 
     void RenderPage(Graphics g)
@@ -1323,33 +1287,6 @@ sealed class MainForm : Form
         if (page == "play") DrawPlay(g);
         else if (page == "about") DrawAbout(g);
         else DrawSettings(g);
-    }
-
-    // One picture over another at an opacity and an offset: drawn text cannot
-    // be faded on its own, but a picture of it can.
-    void Layer(Graphics g, Bitmap bmp, float alpha, float dy)
-    {
-        if (alpha >= 0.995f && Math.Abs(dy) < 0.5f)
-        {
-            g.DrawImageUnscaled(bmp, 0, 0);
-            return;
-        }
-        if (alpha <= 0.02f) return;
-        using (ImageAttributes ia = new ImageAttributes())
-        {
-            ColorMatrix m = new ColorMatrix();
-            m.Matrix33 = Math.Max(0f, Math.Min(1f, alpha));
-            ia.SetColorMatrix(m, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            g.DrawImage(bmp, new Rectangle(0, (int)Math.Round(dy), bmp.Width, bmp.Height),
-                0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
-        }
-    }
-
-    // Fast at the start, gentle at the end: the page arrives instead of sliding.
-    static float Ease(float t)
-    {
-        float u = 1f - Math.Max(0f, Math.Min(1f, t));
-        return 1f - u * u * u;
     }
 
     // Two soft pools of light that follow the pointer, one in the icon's
@@ -1421,9 +1358,9 @@ sealed class MainForm : Form
     {
         Rectangle rail = new Rectangle(20, 76, 72, 452);
         FillCard(g, "rail", rail, 18, 0f);
-        NavItem(g, "play", "Play", new Rectangle(28, 92, 56, 62), page == "play", 0);
-        NavItem(g, "setup", "Setup", new Rectangle(28, 162, 56, 62), page == "settings", 1);
-        NavItem(g, "about", "About", new Rectangle(28, 232, 56, 62), page == "about", 2);
+        NavItem(g, "play", "Play", new Rectangle(28, 92, 56, 62), 0);
+        NavItem(g, "setup", "Setup", new Rectangle(28, 162, 56, 62), 1);
+        NavItem(g, "about", "About", new Rectangle(28, 232, 56, 62), 2);
         using (Font f = new Font("Segoe UI", 7f))
         using (SolidBrush b = new SolidBrush(Muted))
         {
@@ -1433,20 +1370,28 @@ sealed class MainForm : Form
         }
     }
 
-    void NavItem(Graphics g, string id, string label, Rectangle r, bool active, int kind)
+    // A row is lit by how close the sliding marker is to it, so the change of
+    // page is felt here and nowhere else. A hovered row's picture drifts a few
+    // pixels towards the pages, which is the little movement on the icons.
+    void NavItem(Graphics g, string id, string label, Rectangle r, int row)
     {
         hit[id] = r;
         float h = Hot(id);
-        int alpha = active ? 64 : (int)(h * 26);
+        float on = Math.Max(0f, 1f - Math.Abs(railAt - row));
+        float drift = h * 3f;
+        int kind = row;
+
         using (GraphicsPath p = Round(r, 14))
         {
+            int alpha = (int)(64 * on + 26 * h * (1f - on));
             if (alpha > 0)
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(alpha, Brand))) g.FillPath(b, p);
-            if (active)
-                using (Pen pen = new Pen(Color.FromArgb(150, Brand), 1f)) g.DrawPath(pen, p);
+            float edge = Math.Max(on, h * 0.8f);
+            if (edge > 0.02f)
+                using (Pen pen = new Pen(Color.FromArgb((int)(150 * edge), Brand), 1f)) g.DrawPath(pen, p);
         }
-        Color glyphColour = active ? Brand : (h > 0.5f ? Ink : Muted);
-        Rectangle glyph = new Rectangle(r.X + 16, r.Y + 10, 24, 24);
+        Color glyphColour = on > 0.5f ? Brand : Lerp(Muted, Ink, Math.Max(h, on));
+        Rectangle glyph = new Rectangle(r.X + 16 + (int)Math.Round(drift), r.Y + 10 - (int)Math.Round(drift * 0.5f), 24, 24);
         using (Pen pen = new Pen(glyphColour, 1.7f))
         {
             pen.LineJoin = LineJoin.Round;
@@ -1472,12 +1417,12 @@ sealed class MainForm : Form
                 g.DrawLine(pen, glyph.X + 18, glyph.Y + 14, glyph.X + 18, glyph.Y + 21);
             }
         }
-        using (Font f = new Font("Segoe UI", 7.5f, active ? FontStyle.Bold : FontStyle.Regular))
-        using (SolidBrush b = new SolidBrush(active ? Ink : (h > 0.5f ? Ink : Muted)))
+        using (Font f = new Font("Segoe UI", 7.5f, on > 0.5f ? FontStyle.Bold : FontStyle.Regular))
+        using (SolidBrush b = new SolidBrush(on > 0.5f ? Ink : Lerp(Muted, Ink, Math.Max(h, on))))
         {
             StringFormat c = new StringFormat();
             c.Alignment = StringAlignment.Center;
-            g.DrawString(label, f, b, new RectangleF(r.X, r.Y + 38, r.Width, 16), c);
+            g.DrawString(label, f, b, new RectangleF(r.X + drift * 0.5f, r.Y + 38, r.Width, 16), c);
         }
     }
 
@@ -2428,42 +2373,58 @@ sealed class MainForm : Form
     // and turns to mush when it is stretched).
     void DrawMonogram(Graphics g, Rectangle r)
     {
+        Bitmap art = MonogramArt();
+        if (art != null) g.DrawImage(art, r);
+    }
+
+    static Bitmap monogram;
+    static bool monogramTried;
+
+    // Measured and rendered once, then reused. Doing it per frame — 512 pixels
+    // of text, scaled down — was most of what made a repaint slow.
+    static Bitmap MonogramArt()
+    {
+        if (monogramTried) return monogram;
+        monogramTried = true;
         const int Size = 512; // drawn big, then scaled down: clean edges
-        using (Bitmap art = new Bitmap(Size, Size, PixelFormat.Format32bppArgb))
+        Bitmap art = new Bitmap(Size, Size, PixelFormat.Format32bppArgb);
+        using (Graphics ga = Graphics.FromImage(art))
         {
-            using (Graphics ga = Graphics.FromImage(art))
+            ga.SmoothingMode = SmoothingMode.AntiAlias;
+            ga.TextRenderingHint = TextRenderingHint.AntiAlias;
+            ga.Clear(Color.Transparent);
+
+            using (StringFormat sf = (StringFormat)StringFormat.GenericTypographic.Clone())
+            using (Font probe = new Font("Segoe UI Semibold", 100f, FontStyle.Bold, GraphicsUnit.Point))
             {
-                ga.SmoothingMode = SmoothingMode.AntiAlias;
-                ga.TextRenderingHint = TextRenderingHint.AntiAlias;
-                ga.Clear(Color.Transparent);
-
-                using (StringFormat sf = (StringFormat)StringFormat.GenericTypographic.Clone())
-                using (Font probe = new Font("Segoe UI Semibold", 100f, FontStyle.Bold, GraphicsUnit.Point))
+                SizeF measured = ga.MeasureString("VI", probe, PointF.Empty, sf);
+                if (measured.Width <= 0f || measured.Height <= 0f)
                 {
-                    SizeF measured = ga.MeasureString("VI", probe, PointF.Empty, sf);
-                    if (measured.Width <= 0f || measured.Height <= 0f) return;
+                    art.Dispose();
+                    return null;
+                }
 
-                    float scale = Math.Min(Size * 0.78f / measured.Width, Size * 0.62f / measured.Height);
-                    sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
-                    RectangleF box = new RectangleF(0, 0, Size, Size);
+                float scale = Math.Min(Size * 0.78f / measured.Width, Size * 0.62f / measured.Height);
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                RectangleF box = new RectangleF(0, 0, Size, Size);
 
-                    using (Font fitted = new Font("Segoe UI Semibold", 100f * scale, FontStyle.Bold, GraphicsUnit.Point))
+                using (Font fitted = new Font("Segoe UI Semibold", 100f * scale, FontStyle.Bold, GraphicsUnit.Point))
+                {
+                    using (SolidBrush shadow = new SolidBrush(Color.FromArgb(140, BrandDeep)))
                     {
-                        using (SolidBrush shadow = new SolidBrush(Color.FromArgb(140, BrandDeep)))
-                        {
-                            RectangleF shifted = new RectangleF(0, Size * 0.025f, Size, Size);
-                            ga.DrawString("VI", fitted, shadow, shifted, sf);
-                        }
-                        using (LinearGradientBrush fill = new LinearGradientBrush(box, Brand, BrandDeep, 55f))
-                        {
-                            ga.DrawString("VI", fitted, fill, box, sf);
-                        }
+                        RectangleF shifted = new RectangleF(0, Size * 0.025f, Size, Size);
+                        ga.DrawString("VI", fitted, shadow, shifted, sf);
+                    }
+                    using (LinearGradientBrush fill = new LinearGradientBrush(box, Brand, BrandDeep, 55f))
+                    {
+                        ga.DrawString("VI", fitted, fill, box, sf);
                     }
                 }
             }
-            g.DrawImage(art, r);
         }
+        monogram = art;
+        return monogram;
     }
 
     void DrawFooter(Graphics g)
@@ -2875,12 +2836,21 @@ sealed class MainForm : Form
         catch { }
     }
 
+    // Counting thirty thousand files cannot happen once per frame: the answer
+    // is kept for a few seconds, and thrown away when a translation stops.
     int CacheFiles()
     {
+        if (cachedFiles >= 0 && (DateTime.Now - cachedFilesAt).TotalSeconds < 5.0) return cachedFiles;
         string dir = Path.Combine(Program.Root, Path.Combine("cache", "shaders"));
-        if (!Directory.Exists(dir)) return 0;
-        try { return Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length; }
-        catch { return 0; }
+        int found = 0;
+        if (Directory.Exists(dir))
+        {
+            try { found = Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length; }
+            catch { found = 0; }
+        }
+        cachedFiles = found;
+        cachedFilesAt = DateTime.Now;
+        return found;
     }
 
     string LastShaderLine()
@@ -2897,6 +2867,7 @@ sealed class MainForm : Form
 
     void OnShadersChanged()
     {
+        if (!shaders.Running) cachedFiles = -1;
         try
         {
             if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(Invalidate));
