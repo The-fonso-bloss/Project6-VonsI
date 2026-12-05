@@ -44,6 +44,18 @@ if not defined VICTORY_WINDOW_MAX set "VICTORY_WINDOW_MAX=1920x1080"
 if not defined VICTORY_PROMPTS set "VICTORY_PROMPTS=keys"
 if not defined VICTORY_LOG set "VICTORY_LOG=warn"
 
+rem ---- the light ---------------------------------------------
+rem  The title traces rays for the light in shade and finds nothing here,
+rem  so the engine puts an estimate of it back: 0.6 of it when nothing is
+rem  set, which leaves a shadowed street close to black. Half of the picture
+rem  being dark is the one thing people notice first, so the pack asks for
+rem  all of the estimate and bounds the air's haze by 1.5x the light around
+rem  (the brown veil at sunset). Too bright or too dim: put
+rem    VICTORY_AMBIENT=0.8
+rem  (0 off, 1 the whole estimate) in data\launcher.ini and start again.
+if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
+if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=1.5"
+
 rem The engine is built for Visual Studio, so its binary lives under that
 rem target folder; a plain host build would land in target\release.
 set "EXE_MSVC=%ROOT%\engine\target\x86_64-pc-windows-msvc\release\victory.exe"
