@@ -2823,8 +2823,12 @@ sealed class MainForm : Form
         if (machine.Ready && !fitted)
         {
             fitted = true;
-            RunLog.Write("pc  -  " + machine.Cpu + "  -  " + machine.Gpu + "  -  " + machine.Vram
-                + "  -  " + machine.Ram + "  -  " + machine.Os + "  -  " + machine.Threads + " threads");
+            // A screenshot or a hit test is not a start someone would send.
+            if (!SettleForShot)
+            {
+                RunLog.Write("pc  -  " + machine.Cpu + "  -  " + machine.Gpu + "  -  " + machine.Vram
+                    + "  -  " + machine.Ram + "  -  " + machine.Os + "  -  " + machine.Threads + " threads");
+            }
             AutoFit(true);
         }
         OnUpdatesChanged();
