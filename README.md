@@ -160,50 +160,6 @@ off with `VICTORY_MOUSE_LOOK`, `VICTORY_MOUSE_SENS`, `VICTORY_MOUSE_INVERT_Y`.
 | It closes by itself and the window disappears | Run `VonsI.cmd` again: when the engine stops, the launcher now copies what happened to `logs\crashes.log` and prints that path. Send the file with your graphics card name; it names the address and the title's last words. |
 | Crash on the first cutscene | Known on Radeon RX 580. |
 
-## Reporting it on PortWatch Lab
-
-The community tracker <https://portwatch-vi.xyz> scores these builds on one
-leaderboard, and the **Lab** on it is where the score comes from: testers run a
-build on their own PC and report how far it got, how fast, how it looks and how
-much memory it took.
-
-Its rules decide two things here:
-
-- **It measures 1440p upscaled to 4K, with no frame generation**, and asks for a
-  4K screenshot of the world with the fps overlay showing. This pack opens a
-  1920 × 1080 window, so it would be scored at the wrong output size. Set the
-  output before you start:
-
-  ```
-  set "VICTORY_DISPLAY_MODE=3840x2160"
-  VonsI.cmd
-  ```
-
-  Turn DSR / VSR on as well and set Windows itself to 3840 × 2160: the title
-  draws at the desktop's size.
-- **The repository only.** The Lab takes a GitHub repository, never a download
-  link, and game files posted there are deleted. Point it at this repository;
-  it still needs your own copy of the game, as everywhere else.
-
-Report a build at <https://portwatch-vi.xyz/lab/>, and nominate a missing one
-with **Nominate** on the same page.
-
-## Help wanted
-
-The gaps I cannot close alone, in the order they hurt:
-
-- **A 3 GB card.** `play-3gb.cmd` is as far as this engine goes below 4 GB, and
-  it was never run on one. If you have a 1060 3 GB, that report is the one I
-  want: `logs\crashes.log` and where it stopped.
-- **Radeon RX 580.** The first cutscene crashes for other people; the report is
-  tracked upstream and needs someone who can reproduce it.
-- **Cards of 4–5 GB.** Whether the reduced budget is enough to reach the world
-  at all.
-- **Languages.** `README.ar.md` is mine; a third language is welcome if it can
-  be kept in step.
-
-Open an issue with your card, your driver version and `logs\crashes.log`.
-
 ## What this is built on
 
 - The engine in `engine/` is the deVIant fork of VIctory, by its own authors:
