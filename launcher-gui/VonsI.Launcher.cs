@@ -808,7 +808,7 @@ static class RunLog
 
 static class Program
 {
-    internal const string AppVersion = "1.9";
+    internal const string AppVersion = "1.10";
     internal static string Root;
 
     [STAThread]

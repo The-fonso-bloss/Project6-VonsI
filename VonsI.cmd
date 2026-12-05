@@ -51,15 +51,13 @@ rem  set, which leaves a shadowed street close to black. The estimate is a
 rem  mean of what is on screen, so a room's own walls, unlit, average to
 rem  nothing: the estimate alone leaves a room with one bright window almost
 rem  black. The pack asks for all of it, lets a share of the key (the sky and
-rem  the sun the openings let in) reach the shade, and bounds the air's haze
-rem  by 0.4x the light around (the brown veil at sunset). Too bright or too
-rem  dim, put one of these in data\launcher.ini and start again:
+rem  the sun the openings let in) reach the shade. The air is left as the
+rem  title has it, so a room keeps the haze it had. Too bright or too dim,
+rem  put one of these in data\launcher.ini and start again:
 rem    VICTORY_AMBIENT=1         all of the estimate (0.8 dimmer, 0 off)
 rem    VICTORY_AMBIENT_FILL=0.30 the key the shade gets (0.55 brighter)
-rem    VICTORY_AMBIENT_AIR=0.4   how thick the haze may be (0.8 hazier)
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
 if not defined VICTORY_AMBIENT_FILL set "VICTORY_AMBIENT_FILL=0.30"
-if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=0.4"
 
 rem The engine is built for Visual Studio, so its binary lives under that
 rem target folder; a plain host build would land in target\release.
@@ -137,7 +135,7 @@ rem  source changes in a way that matters to the picture.
 :engine
 rem  In the label's own block: --build jumps straight here. A word, not a
 rem  sentence, so that the stamp reads back exactly.
-set "ENGINE_REV=ambient-key-2"
+set "ENGINE_REV=title-air-3"
 set "STAMP=%ROOT%\engine\target\.engine-rev"
 set "HAVE_REV="
 if exist "%STAMP%" for /f "usebackq delims=" %%R in ("%STAMP%") do set "HAVE_REV=%%R"
