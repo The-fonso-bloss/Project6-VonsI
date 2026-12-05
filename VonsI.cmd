@@ -161,11 +161,34 @@ rem ---- 3. start the game -----------------------------------
 echo.
 echo  Starting Project 6 ...
 "%EXE%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-s --execute
-if errorlevel 1 (
-  echo.
-  echo  The engine stopped with an error. Read the lines above.
-  pause
-)
+rem A title crash exits with a negative code (0xC0000005 and the like),
+rem which `if errorlevel 1` does not catch, so compare the code instead.
+set "CODE=%ERRORLEVEL%"
+if "%CODE%"=="0" exit /b 0
+echo.
+echo  The engine stopped with an error (code %CODE%).
+call :crash_report
+pause
+exit /b 0
+
+rem ---- crash report ---------------------------------------
+:crash_report
+set "CRASH="
+for /d %%D in ("%VICTORY_DATA_DIR%\*") do if exist "%%~fD\crashes.log" set "CRASH=%%~fD\crashes.log"
+if not defined CRASH goto :crash_none
+if not exist "%ROOT%\logs" mkdir "%ROOT%\logs" >nul 2>nul
+copy /y "%CRASH%" "%ROOT%\logs\crashes.log" >nul 2>nul
+set "CRASH_COPY=%ROOT%\logs\crashes.log"
+if not exist "%CRASH_COPY%" set "CRASH_COPY=%CRASH%"
+echo.
+echo  What went wrong was written down here:
+echo    %CRASH_COPY%
+echo  Send that file together with your graphics card name.
+exit /b 0
+
+:crash_none
+echo  Nothing was written down: the title ended before it could say why.
+echo  The reason is in the lines above.
 exit /b 0
 
 rem ---- helpers ---------------------------------------------

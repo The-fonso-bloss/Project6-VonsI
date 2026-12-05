@@ -156,6 +156,7 @@ off with `VICTORY_MOUSE_LOOK`, `VICTORY_MOUSE_SENS`, `VICTORY_MOUSE_INVERT_Y`.
 | The Rust install did not finish | Install it by hand from <https://rustup.rs>, then run `VonsI.cmd` again. |
 | `dlltool.exe` was not found during the build | Your Rust is the GNU build, which needs MinGW. Install Visual Studio Build Tools with *Desktop development with C++* (the engine builds with Visual Studio), then run `VonsI.cmd` again. |
 | Very low frame rate | This is an experimental engine on old hardware. Close other GPU users, keep the pipeline cache, and read `engine/README.md` for the switches that were measured. |
+| It closes by itself and the window disappears | Run `VonsI.cmd` again: when the engine stops, the launcher now copies what happened to `logs\crashes.log` and prints that path. Send the file with your graphics card name; it names the address and the title's last words. |
 | Crash on the first cutscene | Known on Radeon RX 580. |
 
 ## What this is built on
