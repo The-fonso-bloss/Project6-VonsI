@@ -1181,7 +1181,7 @@ sealed class MainForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         hit.Clear();
 
         using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, BackTop, Back, 90f))
@@ -1462,6 +1462,7 @@ sealed class MainForm : Form
     }
 
     // The settings people change between runs, right where the game starts.
+    // The settings people change between runs, right where the game starts.
     void QuickPanel(Graphics g, Rectangle r, bool hasShaders)
     {
         quickRect = r;
@@ -1476,14 +1477,28 @@ sealed class MainForm : Form
             using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(18 * h), Brand))) g.FillPath(b, p);
         }
 
-        using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
+        // The little sliders glyph beside the title.
+        using (Pen pen = new Pen(Brand, 1.5f))
+        {
+            g.DrawLine(pen, r.X + 20, r.Y + 19, r.X + 29, r.Y + 19);
+            g.DrawLine(pen, r.X + 20, r.Y + 24, r.X + 29, r.Y + 24);
+            g.DrawLine(pen, r.X + 20, r.Y + 29, r.X + 29, r.Y + 29);
+            using (SolidBrush b = new SolidBrush(Brand))
+            {
+                g.FillEllipse(b, r.X + 23, r.Y + 17, 4, 4);
+                g.FillEllipse(b, r.X + 20, r.Y + 22, 4, 4);
+                g.FillEllipse(b, r.X + 24, r.Y + 27, 4, 4);
+            }
+        }
+
+        using (Font f = new Font("Segoe UI", 9f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString("QUICK SETTINGS", f, b, r.X + 22, r.Y + 20);
+            g.DrawString("QUICK SETTINGS", f, b, r.X + 38, r.Y + 16);
         }
-        using (Pen pen = new Pen(Color.FromArgb(h > 0.5f ? 230 : 150, Ink), 1.4f))
+        using (Pen pen = new Pen(Color.FromArgb(h > 0.5f ? 230 : 150, Ink), 1.6f))
         {
-            int cx = r.Right - 30;
+            int cx = r.Right - 28;
             int cy = r.Y + 24;
             if (quickOpen)
             {
@@ -1502,71 +1517,125 @@ sealed class MainForm : Form
             int w = (r.Width - 36 - 10) / 2;
             int x1 = r.X + 18;
             int x2 = x1 + w + 10;
-            Chip(g, new Rectangle(x1, r.Y + 52, w, 40), settings.Controls == "pad" ? "Controller" : "Keyboard + mouse", Ice);
-            Chip(g, new Rectangle(x2, r.Y + 52, w, 40), Settings.ShortLevels[Math.Max(0, Math.Min(3, settings.Level))] + " perf", Brand);
-            Chip(g, new Rectangle(x1, r.Y + 98, w, 40), hasShaders ? "Shaders ready" : "No shaders yet", hasShaders ? Good : Warn);
-            Chip(g, new Rectangle(x2, r.Y + 98, w, 40), settings.Mode, Ice);
+            Chip(g, new Rectangle(x1, r.Y + 50, w, 42), settings.Controls == "pad" ? "Controller" : "Keyboard", 0, Ice);
+            Chip(g, new Rectangle(x2, r.Y + 50, w, 42), Settings.ShortLevels[Math.Max(0, Math.Min(3, settings.Level))] + " perf", 1, Brand);
+            Chip(g, new Rectangle(x1, r.Y + 98, w, 42), hasShaders ? "Shaders ready" : "No shaders", hasShaders ? 5 : 6, hasShaders ? Good : Warn);
+            Chip(g, new Rectangle(x2, r.Y + 98, w, 42), settings.Mode, 2, Ice);
             return;
         }
 
-        int labelX = r.X + 22;
-        int segX = r.X + 100;
+        int iconX = r.X + 20;
+        int labelX = r.X + 48;
+        int segX = r.X + 128;
         int segW = r.Right - 18 - segX;
         int rowY = r.Y + 54;
 
-        QuickRow(g, labelX, rowY, "Controls");
-        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "Keyboard", "Controller" }, settings.Controls == "pad" ? 1 : 0, 0);
+        QuickRow(g, iconX, labelX, rowY, 0, "Controls");
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "Keyboard", "Controller" }, settings.Controls == "pad" ? 1 : 0, 0);
 
         rowY += 38;
-        QuickRow(g, labelX, rowY, "Graphics");
-        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), Settings.ShortLevels, Math.Max(0, Math.Min(3, settings.Level)), 1);
+        QuickRow(g, iconX, labelX, rowY, 1, "Graphics");
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), Settings.ShortLevels, Math.Max(0, Math.Min(3, settings.Level)), 1);
 
         rowY += 38;
-        QuickRow(g, labelX, rowY, "Resolution");
-        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "720p", "1080p", "1440p", "4K" }, Array.IndexOf(Settings.Modes, settings.Mode), 2);
+        QuickRow(g, iconX, labelX, rowY, 2, "Resolution");
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "720p", "1080p", "1440p", "4K" }, Array.IndexOf(Settings.Modes, settings.Mode), 2);
 
         rowY += 38;
-        QuickRow(g, labelX, rowY, "Mouse look");
-        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "On", "Off" }, settings.MouseLook ? 0 : 1, 3);
+        QuickRow(g, iconX, labelX, rowY, 3, "Mouse look");
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "On", "Off" }, settings.MouseLook ? 0 : 1, 3);
 
         rowY += 38;
-        QuickRow(g, labelX, rowY, "Invert Y");
-        Segments(g, new Rectangle(segX, rowY - 5, segW, 26), new string[] { "On", "Off" }, settings.InvertY ? 0 : 1, 4);
+        QuickRow(g, iconX, labelX, rowY, 4, "Invert Y");
+        Segments(g, new Rectangle(segX, rowY - 6, segW, 28), new string[] { "On", "Off" }, settings.InvertY ? 0 : 1, 4);
 
         using (Pen pen = new Pen(Color.FromArgb(38, Edge), 1f))
         {
-            g.DrawLine(pen, r.X + 22, r.Y + 236, r.Right - 22, r.Y + 236);
+            g.DrawLine(pen, r.X + 22, r.Y + 232, r.Right - 22, r.Y + 232);
         }
-        SmallLink(g, "allSettings", "All settings", new Rectangle(r.X + 22, r.Y + 242, 96, 18));
+        SmallLink(g, "allSettings", "All settings", new Rectangle(r.X + 22, r.Y + 238, 100, 20));
     }
 
-    void QuickRow(Graphics g, int x, int y, string label)
+    void QuickRow(Graphics g, int iconX, int labelX, int y, int icon, string label)
     {
-        using (Font f = new Font("Segoe UI", 7.5f))
-        using (SolidBrush b = new SolidBrush(Muted))
+        QuickIcon(g, new Rectangle(iconX, y - 4, 18, 18), icon);
+        using (Font f = new Font("Segoe UI", 8.5f))
+        using (SolidBrush b = new SolidBrush(Ink))
         {
-            g.DrawString(label, f, b, x, y + 4);
+            g.DrawString(label, f, b, labelX, y);
         }
     }
 
-    void Chip(Graphics g, Rectangle r, string text, Color dot)
+    // Drawn, not loaded: each row says what it is without a word of English.
+    void QuickIcon(Graphics g, Rectangle r, int kind)
+    {
+        using (Pen pen = new Pen(Color.FromArgb(225, Brand), 1.3f))
+        {
+            pen.LineJoin = LineJoin.Round;
+            if (kind == 0)
+            {
+                g.DrawRectangle(pen, r.X + 1, r.Y + 5, 16, 9);
+                for (int i = 0; i < 4; i++)
+                {
+                    g.FillRectangle(new SolidBrush(Color.FromArgb(200, Brand)), r.X + 4 + i * 3, r.Y + 8, 2, 2);
+                    g.FillRectangle(new SolidBrush(Color.FromArgb(200, Brand)), r.X + 4 + i * 3, r.Y + 11, 2, 2);
+                }
+            }
+            else if (kind == 1)
+            {
+                g.DrawArc(pen, r.X + 1, r.Y + 3, 16, 16, 190, 160);
+                g.DrawLine(pen, r.X + 9, r.Y + 11, r.X + 14, r.Y + 6);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(225, Brand)))
+                {
+                    g.FillEllipse(b, r.X + 7, r.Y + 9, 4, 4);
+                }
+            }
+            else if (kind == 2)
+            {
+                g.DrawRectangle(pen, r.X + 1, r.Y + 3, 16, 10);
+                g.DrawLine(pen, r.X + 9, r.Y + 13, r.X + 9, r.Y + 16);
+                g.DrawLine(pen, r.X + 5, r.Y + 16, r.X + 13, r.Y + 16);
+            }
+            else if (kind == 3)
+            {
+                g.DrawRectangle(pen, r.X + 5, r.Y + 2, 8, 14);
+                g.DrawLine(pen, r.X + 9, r.Y + 4, r.X + 9, r.Y + 8);
+            }
+            else if (kind == 5 || kind == 6)
+            {
+                g.DrawRectangle(pen, r.X + 2, r.Y + 3, 14, 12);
+                if (kind == 5)
+                {
+                    g.DrawLine(pen, r.X + 5, r.Y + 9, r.X + 8, r.Y + 12);
+                    g.DrawLine(pen, r.X + 8, r.Y + 12, r.X + 13, r.Y + 6);
+                }
+            }
+            else
+            {
+                g.DrawLine(pen, r.X + 9, r.Y + 4, r.X + 9, r.Y + 15);
+                g.DrawLine(pen, r.X + 9, r.Y + 4, r.X + 6, r.Y + 7);
+                g.DrawLine(pen, r.X + 9, r.Y + 4, r.X + 12, r.Y + 7);
+                g.DrawLine(pen, r.X + 9, r.Y + 15, r.X + 6, r.Y + 12);
+                g.DrawLine(pen, r.X + 9, r.Y + 15, r.X + 12, r.Y + 12);
+            }
+        }
+    }
+
+    void Chip(Graphics g, Rectangle r, string text, int icon, Color dot)
     {
         using (GraphicsPath p = Round(r, 10))
         {
             using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 34, 46, 62))) g.FillPath(b, p);
             using (Pen pen = new Pen(Edge, 1f)) g.DrawPath(pen, p);
         }
-        using (SolidBrush b = new SolidBrush(dot))
-        {
-            g.FillEllipse(b, r.X + 10, r.Y + r.Height / 2 - 3, 6, 6);
-        }
-        using (Font f = new Font("Segoe UI", 7.5f))
+        QuickIcon(g, new Rectangle(r.X + 8, r.Y + 12, 18, 18), icon);
+        using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush b = new SolidBrush(Ink))
         {
             StringFormat nowrap = new StringFormat();
             nowrap.Trimming = StringTrimming.EllipsisCharacter;
             nowrap.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString(text, f, b, new RectangleF(r.X + 22, r.Y + (r.Height - 15) / 2f, r.Width - 30, 15), nowrap);
+            g.DrawString(text, f, b, new RectangleF(r.X + 32, r.Y + (r.Height - 17) / 2f, r.Width - 40, 17), nowrap);
         }
     }
 
@@ -1581,7 +1650,7 @@ sealed class MainForm : Form
             hit[id] = r;
             float h = Hot(id);
             bool on = i == selected;
-            using (GraphicsPath p = Round(r, 8))
+            using (GraphicsPath p = Round(r, 9))
             {
                 if (on)
                 {
@@ -1593,12 +1662,13 @@ sealed class MainForm : Form
                 }
                 using (Pen pen = new Pen(on ? Color.FromArgb(0, 0, 0, 0) : Lerp(Edge, Accent, h), 1f)) g.DrawPath(pen, p);
             }
-            using (Font f = new Font("Segoe UI", 7f, on ? FontStyle.Bold : FontStyle.Regular))
+            using (Font f = new Font("Segoe UI", on ? 8f : 7.8f, on ? FontStyle.Bold : FontStyle.Regular))
             using (SolidBrush b = new SolidBrush(on ? Color.FromArgb(250, 252, 255) : Muted))
             {
                 StringFormat c = new StringFormat();
                 c.Alignment = StringAlignment.Center;
                 c.LineAlignment = StringAlignment.Center;
+                c.FormatFlags = StringFormatFlags.NoWrap;
                 g.DrawString(labels[i], f, b, r, c);
             }
         }
