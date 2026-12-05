@@ -1399,37 +1399,33 @@ sealed class MainForm : Form
 
         if (shaders.Running)
         {
-            ShaderProgress(g, new Rectangle(268, 216, 190, 46));
-            using (Font f = new Font("Segoe UI", 7.5f))
+            ShaderProgress(g, new Rectangle(268, 208, 362, 60));
+            using (Font f = new Font("Segoe UI", 8f))
             using (SolidBrush b = new SolidBrush(Accent))
             {
-                g.DrawString(ShaderLeft(), f, b, 268, 268);
+                g.DrawString(ShaderLeft(), f, b, 268, 276);
             }
         }
         else if (!hasShaders)
         {
-            GhostButton(g, "runShaders", new Rectangle(268, 216, 190, 46), "BUILD SHADERS");
-            using (Font f = new Font("Segoe UI", 7f))
+            // No Play until the shaders exist: this is the only thing to press,
+            // so it is the loudest thing on the page.
+            MagentaButton(g, "runShaders", new Rectangle(268, 208, 362, 60), "BUILD SHADERS");
+            using (Font f = new Font("Segoe UI", 8f))
             using (SolidBrush b = new SolidBrush(Muted))
             {
-                g.DrawString("One time, a few minutes.", f, b, 268, 268);
+                g.DrawString("Press this first: once, a few minutes, then the game starts straight away.", f, b, new RectangleF(268, 276, 368, 16));
             }
         }
         else
         {
-            using (Font f = new Font("Segoe UI", 7f, FontStyle.Bold))
-            using (SolidBrush b = new SolidBrush(Good))
-            {
-                g.DrawString("SHADERS READY", f, b, 268, 226);
-            }
-            using (Font f = new Font("Segoe UI", 7f))
+            PrimaryButton(g, "playButton", new Rectangle(268, 208, 240, 60), ready ? "PLAY" : "START");
+            using (Font f = new Font("Segoe UI", 7.5f))
             using (SolidBrush b = new SolidBrush(Muted))
             {
-                g.DrawString(cached.ToString("N0", CultureInfo.InvariantCulture) + " in the cache", f, b, 268, 240);
+                g.DrawString(cached == 1 ? "1 shader in the cache" : cached.ToString("N0", CultureInfo.InvariantCulture) + " shaders in the cache", f, b, 268, 276);
             }
         }
-
-        PrimaryButton(g, "playButton", new Rectangle(474, 214, 156, 50), ready ? "PLAY" : "START");
 
         Rectangle c1 = new Rectangle(108, 360, 282, 122);
         Rectangle c2 = new Rectangle(400, 360, 282, 122);
@@ -2115,6 +2111,32 @@ sealed class MainForm : Form
         using (Pen pen = new Pen(Lerp(Color.FromArgb(60, Muted), Ink, h), 1f))
         {
             g.DrawLine(pen, r.X, r.Bottom, r.X + r.Width - 12, r.Bottom);
+        }
+    }
+
+    // The icon's magenta, so the one button that must be pressed first cannot be
+    // mistaken for the blue Play that comes after it.
+    void MagentaButton(Graphics g, string id, Rectangle r, string text)
+    {
+        hit[id] = r;
+        float h = Hot(id);
+        using (GraphicsPath p = Round(Rectangle.Inflate(r, 3, 3), 14))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(32 + 52 * h), Brand)))
+        {
+            g.FillPath(b, p);
+        }
+        using (GraphicsPath p = Round(r, 12))
+        using (LinearGradientBrush b = new LinearGradientBrush(r, Lerp(Brand, Color.White, h * 0.16f), BrandDeep, 20f))
+        {
+            g.FillPath(b, p);
+        }
+        using (Font f = new Font("Segoe UI Semibold", 13f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(253, 248, 255)))
+        {
+            StringFormat c = new StringFormat();
+            c.Alignment = StringAlignment.Center;
+            c.LineAlignment = StringAlignment.Center;
+            g.DrawString(text, f, b, r, c);
         }
     }
 
