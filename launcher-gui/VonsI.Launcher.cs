@@ -1123,19 +1123,21 @@ sealed class MainForm : Form
         }
         if (pageIn < 1f)
         {
-            pageIn = Math.Min(1f, pageIn + 0.10f);
+            pageIn = Math.Min(1f, pageIn + 0.20f);
             dirty = true;
         }
         if (pageOut < 1f)
         {
-            pageOut = Math.Min(1f, pageOut + 0.10f);
+            pageOut = Math.Min(1f, pageOut + 0.20f);
             dirty = true;
         }
-        else if (pageSnap != null)
+        if (pageOut >= 1f && pageSnap != null)
         {
-            // Off screen already: the picture is only kept while it shows.
+            // The picture has faded out: drop it, and repaint once so no ghost
+            // of the last frame stays on the window.
             pageSnap.Dispose();
             pageSnap = null;
+            dirty = true;
         }
 
         // the light that follows the pointer, easing instead of jumping
@@ -1212,30 +1214,40 @@ sealed class MainForm : Form
         DrawHeader(g);
         DrawRail(g);
 
-        // Pages change through pictures: the one leaving lifts away while the
-        // one arriving rises into its place, and the two cross over.
         painted = true;
-        if (pageFrame == null || pageFrame.Width != Width || pageFrame.Height != Height)
-        {
-            if (pageFrame != null) pageFrame.Dispose();
-            pageFrame = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
-        }
-        using (Graphics pg = Graphics.FromImage(pageFrame))
-        {
-            pg.SmoothingMode = SmoothingMode.AntiAlias;
-            pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            RenderPage(pg);
-        }
 
-        if (pageSnap != null)
+        // The page leaving, for the few frames it is still on its way out.
+        if (pageSnap != null && pageOut < 1f)
         {
             float gone = Ease(pageOut);
-            Layer(g, pageSnap, 1f - gone, -20f * gone);
+            Layer(g, pageSnap, 1f - gone, -16f * gone);
         }
-        float here = Ease(pageIn);
-        Layer(g, pageFrame, here, 24f * (1f - here));
+
+        if (pageIn < 1f)
+        {
+            // Only while a page is arriving: the content is drawn to a picture
+            // so it can rise and fade. At rest it goes straight to the window,
+            // which is what keeps the window light.
+            if (pageFrame == null || pageFrame.Width != Width || pageFrame.Height != Height)
+            {
+                if (pageFrame != null) pageFrame.Dispose();
+                pageFrame = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+            }
+            using (Graphics pg = Graphics.FromImage(pageFrame))
+            {
+                pg.SmoothingMode = SmoothingMode.AntiAlias;
+                pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                RenderPage(pg);
+            }
+            float here = Ease(pageIn);
+            Layer(g, pageFrame, here, 18f * (1f - here));
+        }
+        else
+        {
+            RenderPage(g);
+        }
 
         DrawFooter(g);
     }
@@ -1296,7 +1308,8 @@ sealed class MainForm : Form
     {
         float energy = 0.55f + glowEnergy;
         DrawPool(g, glowAt.X, glowAt.Y, 300f, Color.FromArgb((int)(26 * energy), Brand));
-        DrawPool(g, glowAt.X + 46f, glowAt.Y + 34f, 200f, Color.FromArgb((int)(20 * energy), Accent));
+        // The About page is the author's, so it carries no blue in it at all.
+        if (page != "about") DrawPool(g, glowAt.X + 46f, glowAt.Y + 34f, 200f, Color.FromArgb((int)(20 * energy), Accent));
     }
 
     static void DrawPool(Graphics g, float x, float y, float radius, Color colour)
@@ -2044,7 +2057,7 @@ sealed class MainForm : Form
             PrimaryButton(g, "openDiscord", new Rectangle(head.Right - 164, head.Y + 70, 136, 34), "Discord");
         }
 
-        Rectangle pack = new Rectangle(108, 204, 868, 104);
+        Rectangle pack = new Rectangle(108, 204, 868, 84);
         FillCard(g, "cardPack", pack, 18, 0f);
         SectionTitle(g, pack, "ABOUT THIS PACK");
         using (Font f = new Font("Segoe UI", 9.5f))
@@ -2052,13 +2065,7 @@ sealed class MainForm : Form
         {
             g.DrawString("A pack for the people it was made for, made by The-fonso-bloss.", f, b, pack.X + 32, pack.Y + 48);
         }
-        using (Font f = new Font("Segoe UI", 8f, FontStyle.Bold))
-        using (SolidBrush b = new SolidBrush(Ice))
-        {
-            g.DrawString("GNU GPL v3  ·  the source ships with the pack. No game files inside.", f, b, pack.X + 32, pack.Y + 74);
-        }
-
-        Rectangle made = new Rectangle(108, 320, 868, 96);
+        Rectangle made = new Rectangle(108, 300, 868, 96);
         FillCard(g, "cardMade", made, 18, 0f);
         SectionTitle(g, made, "MADE BY");
         using (Font f = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold))
@@ -2075,7 +2082,7 @@ sealed class MainForm : Form
         if (notes.Length > 0)
         {
             using (Font f = new Font("Segoe UI", 8.2f))
-            using (SolidBrush b = new SolidBrush(Ice))
+            using (SolidBrush b = new SolidBrush(Muted))
             {
                 StringFormat nowrap = new StringFormat();
                 nowrap.Trimming = StringTrimming.EllipsisCharacter;
@@ -2084,11 +2091,11 @@ sealed class MainForm : Form
             }
         }
 
-        Rectangle up = new Rectangle(108, 428, 868, 92);
+        Rectangle up = new Rectangle(108, 408, 868, 92);
         FillCard(g, "cardUpdate", up, 18, Hot("cardUpdate"));
         SectionTitle(g, up, "UPDATES");
         using (Font f = new Font("Segoe UI", 8.5f))
-        using (SolidBrush b = new SolidBrush(updates.State == "available" ? Accent : Muted))
+        using (SolidBrush b = new SolidBrush(updates.State == "available" ? Ink : Muted))
         {
             g.DrawString(updates.Message, f, b, new RectangleF(up.X + 32, up.Y + 46, 600, 20));
         }
